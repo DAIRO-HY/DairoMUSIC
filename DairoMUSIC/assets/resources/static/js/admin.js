@@ -605,9 +605,9 @@ function logoHtml(url, size = 40) {
 
 /** 歌曲状态 */
 const MUSIC_STATES = [
-    {value: 100, text: "采集完成"},
-    {value: 0, text: "采集中"},
-    {value: 1, text: "采集失败"}
+    {value: 100, text: "处理完成"},
+    {value: 0, text: "处理中"},
+    {value: 1, text: "处理失败"}
 ]
 
 /**

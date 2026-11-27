@@ -70,7 +70,7 @@
                     <span class="ms-auto"></span>
                     <input id="videoFile" type="file" accept=".mp4,.mov,.m4v,.mkv,.webm,.avi,.flv,.ts,video/*" class="d-none" onchange="onVideoChange(this)">
                     <button type="button" class="btn btn-outline-primary btn-sm" onclick="$('#videoFile').click()"><i class="bi bi-upload me-1"></i>上传视频</button>
-                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="onRecollectVideoClick()"><i class="bi bi-arrow-repeat me-1"></i>重新采集</button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="onRecollectVideoClick()"><i class="bi bi-arrow-repeat me-1"></i>重新处理</button>
                     <button type="button" class="btn btn-outline-danger btn-sm" onclick="onDeleteVideoClick()"><i class="bi bi-trash me-1"></i>删除视频</button>
                 </div>
                 <div id="videoUpload" class="d-none mb-3">
@@ -81,7 +81,7 @@
                 <div class="text-secondary small mt-2">上传的视频由后台转码后才能播放(原画,以及高于480p或25fps时的流畅版),已经有视频时会替换原来的</div>
             </div>
             <div id="collectCard" class="app-card d-none">
-                <div class="app-card-title d-flex align-items-center">采集信息
+                <div class="app-card-title d-flex align-items-center">处理信息
                     <button type="button" class="btn btn-outline-primary btn-sm ms-auto" onclick="onRecollectClick()"><i class="bi bi-arrow-repeat me-1"></i>重新处理</button>
                 </div>
                 <dl id="collect" class="row small mb-0"></dl>
@@ -104,7 +104,7 @@
                 ["音质", bitRateText(data.maxBitRate)],
                 ["播放次数", data.playCount],
                 ["来源", escapeHtml(SOURCE_TYPES[data.sourceType] || "")],
-                ["采集时间", formatTime(data.date)],
+                ["入库时间", formatTime(data.date)],
                 ["删除状态", data.deleteFlag === 1 ? "已删除 " + formatTime(data.deleteTime) : "正常"]
             ]
             loadFiles()
@@ -206,7 +206,7 @@
     }
 
     /**
-     * 采集信息
+     * 处理信息
      */
     function loadCollect() {
         $.ajaxByData("/admin/api/music/collect").add("id", id).hide().success(data => {
@@ -214,7 +214,7 @@
                 return
             }
             const STATES = {"-1": badge("等待处理", "secondary"), 0: badge("处理中", "info"), 1: badge("成功", "success"), 2: badge("失败", "danger")}
-            const PLATFORMS = {YT: "YouTube采集", UU: "会员上传"}
+            const PLATFORMS = {YT: "YouTube采集", UU: "用户上传"}
             const rows = [
                 ["来源", escapeHtml(PLATFORMS[data.platform] || data.platform)],
                 ["参数", escapeHtml(data.extra)],
@@ -229,8 +229,8 @@
     }
 
     const VIDEO_STATES = {
-        0: badge("未采集", "secondary"), 1: badge("采集、处理中", "info"), 2: badge("有视频", "success"),
-        3: badge("没有视频(只有图片)", "secondary"), 4: badge("已删除", "warning"), 5: badge("采集、处理失败", "danger")
+        0: badge("未处理", "secondary"), 1: badge("处理中", "info"), 2: badge("有视频", "success"),
+        3: badge("没有视频(只有图片)", "secondary"), 4: badge("已删除", "warning"), 5: badge("处理失败", "danger")
     }
 
     /**
@@ -309,7 +309,7 @@
     }
 
     function onRecollectVideoClick() {
-        confirmDo("确定要重新采集这首歌的视频吗?", () => {
+        confirmDo("确定要重新处理这首歌的视频吗?", () => {
             $.ajaxByData("/admin/api/music/recollect_video").add("id", id).success(() => reloadVideos()).post()
         })
     }
@@ -317,7 +317,7 @@
     function onRecollectClick() {
         confirmDo("确定要重新处理这首歌吗?", () => {
             $.ajaxByData("/admin/api/music/recollect").add("id", id).success(() => {
-                //重新处理时歌曲改为采集中
+                //重新处理时歌曲改为处理中
                 $("#collectState").html(musicStateBadge(0))
                 loadCollect()
             }).post()
@@ -345,7 +345,7 @@
             .fail(xhr => alert(xhr.responseText || "上传失败"))
     }
 
-    const SOURCE_TYPES = {0: "后台上传", 1: "会员上传", 2: "采集平台"}
+    const SOURCE_TYPES = {0: "后台上传", 1: "用户上传", 2: "采集平台"}
 </script>
 </body>
 </html>

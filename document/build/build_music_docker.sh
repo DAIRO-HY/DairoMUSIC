@@ -1,9 +1,12 @@
 #!/bin/bash
 
 #打包Docker镜像(amd64、arm64)并推送,需要先执行build_music.sh编译Linux版本
+#环境变量ARCHS:镜像包含的架构,默认"amd64 arm64"(build_linux_amd64.sh只打包amd64)
 
 #遇到错误立即停止
 set -e
+
+archs=${ARCHS:-amd64 arm64}
 
 # 进入项目根目录
 cd "$(dirname "$0")/../.."
@@ -11,17 +14,22 @@ cd "$(dirname "$0")/../.."
 # 获取版本号
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' ./DairoMUSIC/Cargo.toml)
 
-mkdir -p ./build/amd64
-mkdir -p ./build/arm64
-cp ./build/DairoMUSIC-linux-amd64-$version ./build/amd64/DairoMUSIC
-cp ./build/DairoMUSIC-linux-arm64-$version ./build/arm64/DairoMUSIC
+#buildx的平台参数,比如 linux/amd64,linux/arm64
+platforms=""
+for arch in $archs; do
+  mkdir -p ./build/$arch
+  cp ./build/DairoMUSIC-linux-$arch-$version ./build/$arch/DairoMUSIC
+  platforms="${platforms:+$platforms,}linux/$arch"
+done
 
 #docker用户名
 docker_user=$DOCKER_USER
 docker_pwd=$DOCKER_PASSWORD
 
 #前提条件 安装 QEMU binfmt,目的:在amd64位linux系统上构建arm64位镜像(镜像里需要执行apt安装ffmpeg等)
-docker run --privileged --rm tonistiigi/binfmt --install all
+if [[ " $archs " == *" arm64 "* ]]; then
+  docker run --privileged --rm tonistiigi/binfmt --install all
+fi
 
 #---------------------------------------上传Docker镜像-----------------------------------------
 echo "正在打包Docker镜像..."
@@ -48,7 +56,7 @@ fi
 #多平台构建需要使用docker-container驱动的builder
 docker buildx inspect music-builder >/dev/null 2>&1 || docker buildx create --name music-builder --driver docker-container $proxy_opts
 docker buildx inspect music-builder --bootstrap
-docker buildx build --builder music-builder --platform linux/amd64,linux/arm64 $proxy_args \
+docker buildx build --builder music-builder --platform $platforms $proxy_args \
   -t $docker_user/dairo-music:$version -t $docker_user/dairo-music:latest --push .
 docker logout
 

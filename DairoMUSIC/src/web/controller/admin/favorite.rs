@@ -91,7 +91,7 @@ fn owner_text(user_id: i64, email: Option<&str>) -> String {
     match (user_id, email) {
         (0, _) => "归管理员".to_string(),
         (id, Some(email)) => format!("{}(ID:{})", email, id),
-        (id, None) => format!("会员ID:{}", id),
+        (id, None) => format!("用户ID:{}", id),
     }
 }
 
@@ -153,10 +153,10 @@ pub async fn assign(form: form::FavoriteAssign) -> Result<(), BizError> {
             Err(_) => user_dao::select_by_email(&mut ctx, text.to_string()).await?,
         };
         let Some(user) = user.filter(|it| it.state == 1) else {
-            return Err(BizError::field("user", "会员不存在或不是有效状态"));
+            return Err(BizError::field("user", "用户不存在或不是有效状态"));
         };
         if user_favorite_dao::count_by_name(&mut ctx, user.id, favorite.name.clone(), favorite.id).await? > 0 {
-            return Err(BizError::field("user", "这个会员已经有同名的歌单"));
+            return Err(BizError::field("user", "这个用户已经有同名的歌单"));
         }
         user.id
     };
@@ -175,7 +175,7 @@ pub async fn delete(id: i64) -> Result<(), BizError> {
         _ => return Err(biz_error!("歌单不存在")),
     };
     if favorite.userId != 0 {
-        return Err(biz_error!("只能删除归管理员的歌单,会员的歌单由会员自己删除"));
+        return Err(biz_error!("只能删除归管理员的歌单,用户的歌单由用户自己删除"));
     }
     if user_favorite_dao::count_referenced(&mut ctx, id.to_string()).await? > 0 {
         return Err(biz_error!("首页的推荐分组或轮播正在使用这个歌单,请先从首页移除"));
@@ -213,7 +213,7 @@ async fn get_admin_favorite(ctx: &mut DbContext, id: i64) -> Result<UserFavorite
     match user_favorite_dao::select_one(ctx, id).await {
         Ok(it) if it.isDelete == 0 && it.likeFlag == 0 => {
             if it.userId != 0 {
-                return Err(biz_error!("只能编辑归管理员的歌单,会员的歌单由会员自己维护"));
+                return Err(biz_error!("只能编辑归管理员的歌单,用户的歌单由用户自己维护"));
             }
             Ok(it)
         }

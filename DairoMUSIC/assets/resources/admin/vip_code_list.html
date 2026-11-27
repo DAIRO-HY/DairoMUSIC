@@ -19,10 +19,10 @@
                 <option value="3">已过期</option>
                 <option value="2">已作废</option>
             </select>
-            <input name="userId" class="form-control" placeholder="兑换的会员ID" type="number" style="width: 140px">
+            <input name="userId" class="form-control" placeholder="兑换的用户ID" type="number" style="width: 140px">
             <button type="button" class="btn btn-primary ms-auto" onclick="openGenerate()"><i class="bi bi-plus-lg me-1"></i>生成兑换码</button>
         </form>
-        <div class="text-secondary small mb-2">会员在APP里输入卡号和卡密兑换VIP。VIP功能在「系统配置」里开启</div>
+        <div class="text-secondary small mb-2">用户在APP里输入卡号和卡密兑换VIP。VIP功能在「系统配置」里开启</div>
         <form id="generateForm" class="alert alert-light border d-none" action="/admin/api/vip_code/generate" onsubmit="onGenerateSubmit();return false;">
             <div class="fw-medium mb-3">生成兑换码 <span class="text-secondary small fw-normal">(批次号自动使用当前时间)</span></div>
             <div class="row g-3" style="max-width: 760px">
@@ -120,7 +120,7 @@
             {title: "有效期", render: it => formatDate(it.expireTime), sortKey: "expireTime", className: "text-nowrap"},
             {title: "状态", render: it => codeStateBadge(it), sortKey: "state"},
             {
-                title: "兑换的会员", render: it => it.userId == null ? ""
+                title: "兑换的用户", render: it => it.userId == null ? ""
                     : `<a href="/admin/user_edit.html?id=${it.userId}" class="text-decoration-none">${escapeHtml(it.userEmail || it.userName || "没有邮箱")}</a> <span class="text-secondary small">ID:${it.userId}</span>`
             },
             {title: "兑换时间", render: it => it.useTime ? formatTime(it.useTime) : "", sortKey: "useTime", className: "text-nowrap"}

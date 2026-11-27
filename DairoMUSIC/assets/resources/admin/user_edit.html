@@ -3,7 +3,7 @@
 <head>
     {{template include/head}}
     <meta name="menu" content="/admin/user_list.html">
-    <title>编辑会员</title>
+    <title>编辑用户</title>
 </head>
 <body>
 {{template include/layout}}
@@ -25,7 +25,7 @@
             <div class="mb-3">
                 <label class="form-label">用户名 <span class="text-secondary small">(可以代替邮箱登录)</span></label>
                 <input name="name" class="form-control" autocomplete="off" maxlength="32" placeholder="3~32位的字母、数字、下划线" style="max-width: 320px">
-                <div class="form-text">不区分大小写。没有邮箱的会员忘记密码时只能在这里重新设置密码</div>
+                <div class="form-text">不区分大小写。没有邮箱的用户忘记密码时只能在这里重新设置密码</div>
             </div>
             <div class="mb-3">
                 <label class="form-label">密码</label>
@@ -40,7 +40,7 @@
                 </select>
             </div>
             <div class="mb-4">
-                <label class="form-label d-block">信任会员 <span class="text-secondary small">(纠错不需要审核,可以在APP里审核歌曲)</span></label>
+                <label class="form-label d-block">信任用户 <span class="text-secondary small">(纠错不需要审核,可以在APP里审核歌曲)</span></label>
                 <div class="form-check form-check-inline">
                     <input class="form-check-input" type="radio" name="friendFlag" value="1" id="friend1">
                     <label class="form-check-label" for="friend1">是</label>
@@ -56,7 +56,7 @@
                     <input name="vipDate" class="form-control" type="date" style="max-width: 200px">
                     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="$('input[name=vipDate]').val('')">清空</button>
                 </div>
-                <div class="text-secondary small mt-1">到这一天结束。清空表示不是VIP。会员用兑换码兑换之后也会修改这个日期</div>
+                <div class="text-secondary small mt-1">到这一天结束。清空表示不是VIP。用户用兑换码兑换之后也会修改这个日期</div>
             </div>
             <div class="mb-4">
                 <label class="form-label d-block">永久VIP <span class="text-secondary small">(选择"是"时不看到期日期)</span></label>

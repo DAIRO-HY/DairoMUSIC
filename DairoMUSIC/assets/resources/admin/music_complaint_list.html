@@ -15,7 +15,7 @@
                 <option value="1">已处理</option>
             </select>
             <input name="musicId" class="form-control" placeholder="歌曲ID" type="number" style="width: 120px">
-            <input name="userId" class="form-control" placeholder="会员ID" type="number" style="width: 120px">
+            <input name="userId" class="form-control" placeholder="用户ID" type="number" style="width: 120px">
         </form>
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
             <span class="text-secondary small">勾选的投诉:</span>
@@ -62,7 +62,7 @@
             {title: "歌曲审核", render: it => it.musicAuditState == null ? "" : auditStateBadge(it.musicAuditState), className: "text-nowrap"},
             {title: "投诉内容", render: it => `<div style="max-width: 420px; white-space: normal; word-break: break-all">${escapeHtml(it.content)}</div>`},
             {title: "被投诉", render: it => countHtml(it), className: "text-nowrap"},
-            {title: "投诉的会员", render: it => userHtml(it), sortKey: "userId"},
+            {title: "投诉的用户", render: it => userHtml(it), sortKey: "userId"},
             {title: "投诉时间", render: it => formatTime(it.date), sortKey: "date", className: "text-nowrap"},
             {title: "状态", render: it => it.state === 0 ? badge("未处理", "primary") : badge("已处理", "success"), sortKey: "state", className: "text-nowrap"},
             {title: "处理", render: it => handleHtml(it), sortKey: "handleTime", className: "text-nowrap"}

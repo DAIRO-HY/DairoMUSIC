@@ -1,12 +1,17 @@
 #!/bin/bash
 
 #编译Linux版本(amd64、arm64),在rust容器里编译,arm64通过QEMU模拟编译
+#环境变量ARCHS:要编译的架构,默认"amd64 arm64"(build_linux_amd64.sh只编译amd64)
 
 #遇到错误立即停止
 set -e
 
+archs=${ARCHS:-amd64 arm64}
+
 #前提条件 安装 QEMU binfmt,目的:在amd64位linux系统上编译arm64位linux二进制文件
-docker run --privileged --rm tonistiigi/binfmt --install all
+if [[ " $archs " == *" arm64 "* ]]; then
+  docker run --privileged --rm tonistiigi/binfmt --install all
+fi
 
 # 当前 sh 文件所在目录
 script_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -37,11 +42,8 @@ docker_rust_build(){
     sh -c "cargo build --release --package DairoMUSIC"
 }
 
-#打包amd64位linux二进制文件
-docker_rust_build amd64
-cp $project_root/target/linux-amd64/release/DairoMUSIC $project_root/build/DairoMUSIC-linux-amd64-$version
-
-
-#打包arm64位linux二进制文件
-docker_rust_build arm64
-cp $project_root/target/linux-arm64/release/DairoMUSIC $project_root/build/DairoMUSIC-linux-arm64-$version
+#打包各架构的linux二进制文件
+for arch in $archs; do
+  docker_rust_build $arch
+  cp $project_root/target/linux-$arch/release/DairoMUSIC $project_root/build/DairoMUSIC-linux-$arch-$version
+done

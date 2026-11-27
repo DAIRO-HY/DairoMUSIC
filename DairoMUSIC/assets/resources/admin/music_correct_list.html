@@ -16,13 +16,13 @@
                 <option value="2">已拒绝</option>
             </select>
             <input name="musicId" class="form-control" placeholder="歌曲ID" type="number" style="width: 120px">
-            <input name="userId" class="form-control" placeholder="会员ID" type="number" style="width: 120px">
+            <input name="userId" class="form-control" placeholder="用户ID" type="number" style="width: 120px">
         </form>
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
             <span class="text-secondary small">勾选的纠错:</span>
             <button type="button" class="btn btn-outline-success btn-sm" onclick="onHandleClick(true)"><i class="bi bi-check-lg me-1"></i>同意</button>
             <button type="button" class="btn btn-outline-danger btn-sm" onclick="onHandleClick(false)"><i class="bi bi-x-lg me-1"></i>拒绝</button>
-            <span class="text-secondary small">同意之后按纠错内容修改歌曲。信任会员提交的纠错不需要处理,直接生效</span>
+            <span class="text-secondary small">同意之后按纠错内容修改歌曲。信任用户提交的纠错不需要处理,直接生效</span>
         </div>
         <div id="table"></div>
     </div>
@@ -86,8 +86,8 @@
             return badge("已拒绝", "danger")
         }
 
-        //没有管理员的是信任会员提交的,直接生效
-        return badge("已同意", "success") + (it.adminId == null ? ` <span class="text-secondary small">信任会员</span>` : "")
+        //没有管理员的是信任用户提交的,直接生效
+        return badge("已同意", "success") + (it.adminId == null ? ` <span class="text-secondary small">信任用户</span>` : "")
     }
 
     function handleHtml(it) {
@@ -105,7 +105,7 @@
         columns: [
             {title: "歌曲", render: it => musicHtml(it), sortKey: "musicId"},
             {title: "修改内容", render: it => changesHtml(it)},
-            {title: "提交的会员", render: it => userHtml(it), sortKey: "userId"},
+            {title: "提交的用户", render: it => userHtml(it), sortKey: "userId"},
             {title: "提交时间", render: it => formatTime(it.date), sortKey: "date", className: "text-nowrap"},
             {title: "状态", render: it => stateHtml(it), sortKey: "state", className: "text-nowrap"},
             {title: "处理", render: it => handleHtml(it), sortKey: "handleTime", className: "text-nowrap"}

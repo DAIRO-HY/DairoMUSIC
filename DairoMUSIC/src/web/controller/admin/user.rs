@@ -93,7 +93,7 @@ pub async fn detail(id: i64) -> Result<UserItem, BizError> {
     }
     let mut ctx = lib_db::get_context();
     let Ok(user) = user_dao::select_one(&mut ctx, id).await else {
-        return Err(biz_error!("会员不存在"));
+        return Err(biz_error!("用户不存在"));
     };
     Ok(user.into())
 }
@@ -171,7 +171,7 @@ pub async fn edit(form: form::UserEdit) -> Result<(), BizError> {
         user_service::add_like_favorite(&mut ctx, user_id, now).await?;
     } else {
         let Ok(user) = user_dao::select_one(&mut ctx, form.id).await else {
-            return Err(biz_error!("会员不存在"));
+            return Err(biz_error!("用户不存在"));
         };
         let param = user_dao::UpdateByAdminParam {
             id: form.id,

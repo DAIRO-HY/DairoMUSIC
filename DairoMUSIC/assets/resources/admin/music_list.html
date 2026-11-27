@@ -79,9 +79,9 @@
             {title: "时长", render: it => formatDuration(it.duration), sortKey: "duration"},
             {title: "播放", data: "playCount", sortKey: "playCount"},
             {title: "音质", render: it => bitRateText(it.maxBitRate), sortKey: "maxBitRate"},
-            {title: "采集状态", render: it => musicStateBadge(it.collectState), sortKey: "collectState", className: "text-nowrap"},
+            {title: "处理状态", render: it => musicStateBadge(it.collectState), sortKey: "collectState", className: "text-nowrap"},
             {title: "审核", render: it => auditStateBadge(it.auditState), sortKey: "auditState", className: "text-nowrap"},
-            {title: "采集时间", render: it => formatTime(it.date), sortKey: "date", className: "text-nowrap"}
+            {title: "入库时间", render: it => formatTime(it.date), sortKey: "date", className: "text-nowrap"}
         ],
         actions: [
             {
@@ -103,7 +103,7 @@
     })
     $(function () {
         initPlayer()
-        fillOptions("select[name='collectState']", MUSIC_STATES, "全部采集状态")
+        fillOptions("select[name='collectState']", MUSIC_STATES, "全部处理状态")
         fillOptions("select[name='auditState']", AUDIT_STATES, "全部审核状态")
         table.load()
     })
@@ -241,11 +241,11 @@
     const audio = document.getElementById("audio")
 
     /**
-     * 列表里的播放按钮:采集完成的歌曲才有文件
+     * 列表里的播放按钮:处理完成的歌曲才有文件
      */
     function playButtonHtml(it) {
         if (it.collectState !== 100) {
-            return `<button type="button" class="btn btn-outline-secondary music-play-btn" disabled title="还没有采集完成"><i class="bi bi-play-fill"></i></button>`
+            return `<button type="button" class="btn btn-outline-secondary music-play-btn" disabled title="还没有处理完成"><i class="bi bi-play-fill"></i></button>`
         }
         const isPlaying = playing && playing.id === it.id && !audio.paused
         return `<button type="button" class="btn btn-outline-primary music-play-btn" data-play="${it.id}" title="试听"><i class="bi ${isPlaying ? "bi-pause-fill" : "bi-play-fill"}"></i></button>`
