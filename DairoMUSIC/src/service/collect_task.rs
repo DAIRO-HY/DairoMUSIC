@@ -217,9 +217,19 @@ async fn process(collect: &MusicCollect, work_dir: &Path) -> Result<String, Stri
     //4.和曲库里已有的歌曲相同时,合并到已有的歌曲
     for file in &files {
         let existing = music_file_dao::select_by_md5(&mut ctx, file.md5.clone()).await.map_err(|e| e.to_string())?;
-        if let Some(existing) = existing.filter(|it| it.musicId != collect.musicId) {
-            return merge_to_existing(collect, &files, existing.musicId).await;
+        let Some(existing) = existing.filter(|it| it.musicId != collect.musicId) else {
+            continue;
+        };
+
+        //相同的歌曲已经被删除时(后台删除后重新上传、或者以前被合并掉的歌曲),不能合并到已删除的歌曲,否则当前歌曲也跟着消失
+        //文件的MD5不能重复,先彻底删除那首已删除的歌曲,当前歌曲按新歌曲处理
+        let deleted = music_dao::select_one(&mut ctx, existing.musicId).await.map_or(true, |it| it.deleteFlag == 1);
+        if deleted {
+            memo(collect, &format!("彻底删除已删除的相同歌曲{}", existing.musicId)).await;
+            music_service::purge(existing.musicId).await.map_err(|e| format!("彻底删除已删除的相同歌曲{}失败:{}", existing.musicId, e))?;
+            continue;
         }
+        return merge_to_existing(collect, &files, existing.musicId).await;
     }
 
     //5.上传
@@ -281,7 +291,7 @@ async fn process(collect: &MusicCollect, work_dir: &Path) -> Result<String, Stri
     if logo.is_some() {
         file_clean_service::remove_replaced(old_logo, logo.as_deref());
     }
-    Ok(format!("采集成功,{}个文件", music_files.len()))
+    Ok(format!("处理成功,{}个文件", music_files.len()))
 }
 
 /// 读取文件大小和MD5

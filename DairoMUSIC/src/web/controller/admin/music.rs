@@ -115,7 +115,7 @@ pub async fn collect(id: i64) -> Result<Option<MusicCollect>, BizError> {
 pub async fn recollect(id: i64) -> Result<(), BizError> {
     let mut ctx = db::begin().await?;
     let Some(collect) = music_collect_dao::select_by_music(&mut ctx, id).await? else {
-        return Err(biz_error!("这首歌没有采集记录"));
+        return Err(biz_error!("这首歌没有处理记录"));
     };
     if music_collect_dao::reset(&mut ctx, collect.id, time_util::current_millis()).await? == 0 {
         return Err(biz_error!("正在处理中,请稍后再试"));
@@ -237,7 +237,7 @@ pub async fn recollect_video(id: i64) -> Result<(), BizError> {
     }
     let mut ctx = db::begin().await?;
     let Some(collect) = music_collect_dao::select_by_music(&mut ctx, id).await? else {
-        return Err(biz_error!("这首歌没有采集记录"));
+        return Err(biz_error!("这首歌没有处理记录"));
     };
     if collect.platform.as_deref() != Some(collect_service::PLATFORM_YOUTUBE) {
         return Err(biz_error!("只有采集平台的歌曲才有视频"));

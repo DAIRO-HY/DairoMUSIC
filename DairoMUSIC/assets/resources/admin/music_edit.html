@@ -220,7 +220,8 @@
                 ["参数", escapeHtml(data.extra)],
                 ["状态", STATES[data.state] || ""],
                 ["处理次数", data.downloadCount],
-                ["说明", escapeHtml(data.memo)],
+                //以前保存的说明是"采集成功,N个文件",显示时统一改成"处理成功"
+                ["说明", escapeHtml((data.memo || "").replace(/^采集成功/, "处理成功"))],
                 ["更新时间", formatTime(data.updateTime)]
             ]
             $("#collect").html(rows.map(([k, v]) => `<dt class="col-3 col-xl-2 text-secondary fw-normal">${k}</dt><dd class="col-9 col-xl-10 text-break">${v}</dd>`).join(""))
