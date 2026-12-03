@@ -34,6 +34,9 @@ const RETRY_INTERVAL: i64 = 10 * 60 * 1000;
 /// 转码的目标音质,源文件音质比目标音质高时才转码
 const BIT_RATES: [i64; 2] = [320, 128];
 
+/// 源文件的比特率和最低音质相同时,使用的比特率(同一首歌的文件比特率不能相同)
+const ALT_BIT_RATE: i64 = 112;
+
 /// 等待采集服务采集完成的最长时间
 const COLLECT_WAIT: Duration = Duration::from_secs(30 * 60);
 
@@ -168,8 +171,33 @@ struct AudioFile {
     md5: String,
 }
 
-/// 处理一个任务,成功时返回处理结果说明
+/// 需要转码的mp3比特率,不会和源文件的比特率相同
+/// - format、bit_rate 源文件的格式、比特率
+fn mp3_rates(format: &str, bit_rate: i64) -> Vec<i64> {
+    let mut rates: Vec<i64> = BIT_RATES.into_iter().filter(|it| bit_rate > *it).collect();
+
+    //源文件不是mp3时,至少转一个mp3,保证所有客户端都能播放
+    if rates.is_empty() && format != "mp3" {
+        let lowest = BIT_RATES[BIT_RATES.len() - 1];
+        rates.push(if bit_rate == lowest { ALT_BIT_RATE } else { lowest });
+    }
+    rates
+}
+
+/// 处理一个任务,成功时返回处理结果说明;失败时删除已经上传到DairoDFS的文件
 async fn process(collect: &MusicCollect, work_dir: &Path) -> Result<String, String> {
+    let mut uploaded = Vec::new();
+    let result = process_files(collect, work_dir, &mut uploaded).await;
+    if result.is_err() {
+        //这里事务已经回滚,数据库里在使用的文件不会删除
+        file_clean_service::remove_unused(uploaded).await;
+    }
+    result
+}
+
+/// 处理一个任务
+/// - uploaded 记录上传到DairoDFS的文件的存储路径
+async fn process_files(collect: &MusicCollect, work_dir: &Path, uploaded: &mut Vec<String>) -> Result<String, String> {
     tokio::fs::create_dir_all(work_dir).await.map_err(|e| e.to_string())?;
     let mut ctx = lib_db::get_context();
     let music = music_dao::select_one(&mut ctx, collect.musicId).await.map_err(|_| "歌曲不存在".to_string())?;
@@ -202,12 +230,7 @@ async fn process(collect: &MusicCollect, work_dir: &Path) -> Result<String, Stri
 
     //3.转码
     let mut files = vec![audio_file(source.clone(), info.format.clone(), info.bit_rate).await?];
-    for rate in BIT_RATES {
-        //源文件不是mp3时,至少转一个mp3,保证所有客户端都能播放
-        let need_mp3 = info.format != "mp3" && rate == BIT_RATES[BIT_RATES.len() - 1] && files.iter().all(|it| it.format != "mp3");
-        if info.bit_rate <= rate && !need_mp3 {
-            continue;
-        }
+    for rate in mp3_rates(&info.format, info.bit_rate) {
         memo(collect, &format!("转码中:{}k", rate)).await;
         let target = work_dir.join(format!("{}.mp3", rate));
         ffmpeg_util::transcode_mp3(&source, &target, rate).await?;
@@ -216,19 +239,19 @@ async fn process(collect: &MusicCollect, work_dir: &Path) -> Result<String, Stri
 
     //4.和曲库里已有的歌曲相同时,合并到已有的歌曲
     if let Some(existing_id) = find_merge_target(&mut ctx, collect.musicId, &files).await? {
-        return merge_to_existing(collect, &files, existing_id).await;
+        return merge_to_existing(collect, &files, existing_id, uploaded).await;
     }
 
     //5.上传
     let mut music_files = Vec::new();
     for file in &files {
         memo(collect, &format!("上传中:{}k", file.bit_rate)).await;
-        music_files.push(upload(collect.musicId, file, &info).await?);
+        music_files.push(upload(collect.musicId, file, &info, uploaded).await?);
     }
 
     //封面:优先使用文件里的图片,没有时下载采集平台的封面;裁切、缩小之后保存到DairoDFS
     memo(collect, "保存封面").await;
-    let logo = save_cover(&source, &info, music.logo.as_deref()).await;
+    let logo = save_cover(&source, &info, music.logo.as_deref(), uploaded).await;
 
     //封面只使用DairoDFS里的图片,不使用采集平台的地址(保存失败时没有封面,重新处理之前已经保存过的继续使用)
     let old_logo = music.logo.clone().filter(|it| !is_url(it));
@@ -260,10 +283,6 @@ async fn process(collect: &MusicCollect, work_dir: &Path) -> Result<String, Stri
 
     //处理的过程中同样的歌曲可能刚刚处理完成(MD5没有唯一约束,要在事务里再检查一次),等重试时合并
     if find_merge_target(&mut ctx, collect.musicId, &files).await?.is_some() {
-        drop(ctx);
-        let mut paths: Vec<String> = music_files.into_iter().map(|it| it.path).collect();
-        paths.extend(logo);
-        file_clean_service::remove_unused(paths).await;
         return Err("相同的歌曲刚刚处理完成,等待重试时合并".to_string());
     }
     for it in &music_files {
@@ -344,11 +363,14 @@ pub(crate) async fn file_md5(path: &Path) -> Result<(i64, String), String> {
 }
 
 /// 上传一个文件,返回歌曲文件记录
-async fn upload(music_id: i64, file: &AudioFile, info: &AudioInfo) -> Result<MusicFile, String> {
+async fn upload(music_id: i64, file: &AudioFile, info: &AudioInfo, uploaded: &mut Vec<String>) -> Result<MusicFile, String> {
     let name = Alphanumeric.sample_string(&mut rand::rng(), 16);
     let month = chrono::Local::now().format("%Y%m");
     let path = format!("/music/{}/{}.{}", month, name, file.format);
     let content_type = if file.format == "mp3" { "audio/mpeg" } else { "" };
+
+    //上传之前记录:返回失败时(例如超时)文件也可能已经保存
+    uploaded.push(path.clone());
     dfs_service::upload_file(&file.path, &file.md5, &path, content_type)
         .await
         .map_err(|e| e.to_string())?;
@@ -368,7 +390,7 @@ async fn upload(music_id: i64, file: &AudioFile, info: &AudioInfo) -> Result<Mus
 }
 
 /// 和曲库里已有的歌曲相同时:比已有歌曲音质更好的文件补充给已有的歌曲,当前歌曲合并到已有的歌曲
-async fn merge_to_existing(collect: &MusicCollect, files: &[AudioFile], existing_id: i64) -> Result<String, String> {
+async fn merge_to_existing(collect: &MusicCollect, files: &[AudioFile], existing_id: i64, uploaded: &mut Vec<String>) -> Result<String, String> {
     let mut ctx = lib_db::get_context();
     let existing_files = music_file_dao::select_by_music(&mut ctx, existing_id).await.map_err(|e| e.to_string())?;
     let existing_max = existing_files.iter().filter_map(|it| it.bitRate).max().unwrap_or(0);
@@ -377,14 +399,12 @@ async fn merge_to_existing(collect: &MusicCollect, files: &[AudioFile], existing
     for file in files.iter().filter(|it| it.bit_rate > existing_max && !existing_md5.contains(&it.md5)) {
         memo(collect, &format!("上传中:{}k", file.bit_rate)).await;
         let info = AudioInfo::default();
-        better.push(upload(existing_id, file, &info).await?);
+        better.push(upload(existing_id, file, &info, uploaded).await?);
     }
     let mut ctx = crate::db::begin().await.map_err(|e| e.to_string())?;
 
     //上传文件的过程中,会员可能修改了公开范围、删除了歌曲,要在事务里再检查一次
     if find_merge_target(&mut ctx, collect.musicId, files).await? != Some(existing_id) {
-        drop(ctx);
-        file_clean_service::remove_unused(better.into_iter().map(|it| it.path).collect()).await;
         return Err("相同的歌曲有变化,等待重试".to_string());
     }
     for it in &better {
@@ -468,7 +488,7 @@ const COVER_MAX_SIZE: usize = 50 * 1024 * 1024;
 /// 保存封面到DairoDFS,返回存储路径;没有封面或者失败时返回None
 /// 和后台、APP上传的图片一样,居中裁切成正方形并缩小到800x800,转换成JPG
 /// - current_logo 歌曲当前的封面(采集平台的封面是网址)
-async fn save_cover(source: &Path, info: &AudioInfo, current_logo: Option<&str>) -> Option<String> {
+async fn save_cover(source: &Path, info: &AudioInfo, current_logo: Option<&str>, uploaded: &mut Vec<String>) -> Option<String> {
     let data = if info.has_cover {
         ffmpeg_util::cover(source).await.ok()
     } else {
@@ -501,6 +521,7 @@ async fn save_cover(source: &Path, info: &AudioInfo, current_logo: Option<&str>)
     };
     let name = Alphanumeric.sample_string(&mut rand::rng(), 16);
     let path = format!("/image/logo/{}/{}.jpg", time_util::current_year(), name);
+    uploaded.push(path.clone());
     match dfs_service::upload(data, &path, "").await {
         Ok(_) => Some(path),
         Err(e) => {
@@ -529,4 +550,30 @@ async fn get_lrc(video_id: &str) -> Option<String> {
         return None;
     }
     Some(text.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mp3_rates_differ_from_source() {
+        assert_eq!(mp3_rates("m4a", 128), vec![112], "128k的m4a");
+        assert_eq!(mp3_rates("m4a", 96), vec![128], "低于128k的m4a");
+        assert_eq!(mp3_rates("m4a", 112), vec![128]);
+        assert_eq!(mp3_rates("m4a", 256), vec![128]);
+        assert_eq!(mp3_rates("m4a", 320), vec![128]);
+        assert_eq!(mp3_rates("flac", 900), vec![320, 128]);
+        assert_eq!(mp3_rates("mp3", 128), Vec::<i64>::new());
+        assert_eq!(mp3_rates("mp3", 320), vec![128]);
+        for format in ["m4a", "aac", "ogg", "wma", "wav", "ape", "flac"] {
+            for bit_rate in 0..=1500 {
+                let mut rates = mp3_rates(format, bit_rate);
+                assert!(!rates.is_empty(), "{} {}", format, bit_rate);
+                rates.push(bit_rate);
+                let count = rates.len();
+                assert_eq!(rates.into_iter().collect::<HashSet<_>>().len(), count, "{} {}", format, bit_rate);
+            }
+        }
+    }
 }
