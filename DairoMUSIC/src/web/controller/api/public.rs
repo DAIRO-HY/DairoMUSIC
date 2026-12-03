@@ -28,7 +28,7 @@ pub struct DownloadInfo {
 #[GET("/api/public/music")]
 pub async fn music(id: i64) -> Result<MusicVo, BizError> {
     let mut ctx = lib_db::get_context();
-    let Some(music) = music_dao::select_detail(&mut ctx, id).await? else {
+    let Some(music) = music_dao::select_detail(&mut ctx, id, 0).await? else {
         return Err(BizError::not_found());
     };
     let files = music_file_dao::select_by_music(&mut ctx, id).await?;
@@ -41,6 +41,7 @@ pub async fn music(id: i64) -> Result<MusicVo, BizError> {
         logo: dfs_service::file_url(music.logo.as_deref()),
         duration: music.duration,
         video_state: music.videoState,
+        is_public: true,
         files: music_service::file_vos(&files, vip_service::is_guest_limited()),
         ..Default::default()
     })

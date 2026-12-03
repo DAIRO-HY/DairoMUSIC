@@ -5,7 +5,7 @@ use crate::dao::music_dao::Music;
 use crate::dao::music_lrc_dao::MusicLrc;
 use crate::dao::music_complaint_dao::MusicComplaint;
 use crate::dao::music_correct_dao::MusicCorrect;
-use crate::dao::{music_video_dao, music_collect_dao, music_complaint_dao, music_correct_dao, music_dao, music_file_dao, music_lrc_dao};
+use crate::dao::{music_video_dao, music_collect_dao, music_complaint_dao, music_correct_dao, music_dao, music_file_dao, music_lrc_dao, user_music_dao};
 use crate::service::music_service::{self, MusicVo};
 use crate::service::{collect_service, dfs_service, video_task, vip_service};
 use crate::util::time_util;
@@ -47,7 +47,7 @@ pub async fn search(login: Ext<LoginUser>, key: String) -> Result<Vec<MusicVo>, 
         }
     }
     let mut ctx = lib_db::get_context();
-    let list = music_dao::search(&mut ctx, keys.clone(), login.is_test as i64).await?;
+    let list = music_dao::search(&mut ctx, keys.clone(), login.is_test as i64, login.id).await?;
     let upper_keys: Vec<String> = keys.iter().map(|it| it.to_uppercase()).collect();
     let mut list: Vec<(i64, Music)> = list.into_iter().map(|it| (search_weight(&key, &upper_keys, &it), it)).collect();
     list.sort_by(|a, b| b.0.cmp(&a.0));
@@ -75,6 +75,8 @@ pub async fn search(login: Ext<LoginUser>, key: String) -> Result<Vec<MusicVo>, 
                 video_state: it.videoState,
                 play_count: Some(it.playCount),
                 audit_state: None,
+                is_mine: it.uploadUserId == Some(login.id),
+                is_public: it.privateFlag == 0,
                 files: music_service::files_of(&file_map, it.id, vip_limited),
                 ..Default::default()
             }
@@ -146,6 +148,7 @@ pub async fn search_collect(login: Ext<LoginUser>, key: String) -> Result<Vec<Mu
             name: Some(it.name),
             logo: it.logo,
             collect: music_service::collect_vo(Some(it.platform), Some(it.extra)),
+            is_public: true,
             ..Default::default()
         })
         .collect();
@@ -155,7 +158,7 @@ pub async fn search_collect(login: Ext<LoginUser>, key: String) -> Result<Vec<Mu
 /// 提交播放记录:一首歌自然播放完成算一次,播放次数加1
 /// 离线播放的记录由客户端保存,有网络之后一起提交,所以同一首歌可以出现多次
 #[POST("/api/music/play")]
-pub async fn play(form: form::MusicPlay) -> Result<(), BizError> {
+pub async fn play(login: Ext<LoginUser>, form: form::MusicPlay) -> Result<(), BizError> {
     //按出现的顺序统计每首歌的播放次数
     let mut counts: Vec<(i64, i64)> = Vec::new();
     let mut total = 0;
@@ -178,10 +181,10 @@ pub async fn play(form: form::MusicPlay) -> Result<(), BizError> {
         }
     }
 
-    //不存在、已删除的歌曲不报错,否则客户端保存的记录会一直提交失败
+    //不存在、已删除、别人的私有歌曲不报错,否则客户端保存的记录会一直提交失败
     let mut ctx = lib_db::get_context();
     for (id, count) in counts {
-        music_dao::add_play_count(&mut ctx, id, count).await?;
+        music_dao::add_play_count(&mut ctx, id, count, login.id).await?;
     }
     Ok(())
 }
@@ -190,12 +193,24 @@ pub async fn play(form: form::MusicPlay) -> Result<(), BizError> {
 #[GET("/api/music/detail")]
 pub async fn detail(login: Ext<LoginUser>, id: i64) -> Result<MusicVo, BizError> {
     let mut ctx = lib_db::get_context();
-    let Some(music) = music_dao::select_detail(&mut ctx, id).await? else {
-        return Err(BizError::not_found());
+    let mut unavailable = false;
+    let music = match music_dao::select_detail(&mut ctx, id, login.id).await? {
+        Some(it) => it,
+        None => {
+            //收藏之后作者改成不公开的歌曲,只返回基本信息
+            if user_music_dao::count_by_user_music(&mut ctx, login.id, id).await? == 0 {
+                return Err(BizError::not_found());
+            }
+            unavailable = true;
+            match music_dao::select_detail(&mut ctx, id, -1).await? {
+                Some(it) => it,
+                None => return Err(BizError::not_found()),
+            }
+        }
     };
     let files = music_file_dao::select_by_music(&mut ctx, id).await?;
     let files: Vec<_> = files.iter().collect();
-    Ok(MusicVo {
+    let mut vo = MusicVo {
         id: music.id,
         name: music.name,
         artist: music.artist,
@@ -208,15 +223,27 @@ pub async fn detail(login: Ext<LoginUser>, id: i64) -> Result<MusicVo, BizError>
 
         //审核状态只给信任会员看
         audit_state: login.is_friend.then_some(music.auditState),
+        is_mine: music.uploadUserId == Some(login.id),
+        is_public: music.privateFlag == 0,
+        is_unavailable: false,
         files: music_service::file_vos(&files, vip_service::is_limited(&login)),
         collect: music_service::collect_vo(music.platform, music.extra),
-    })
+    };
+    if unavailable {
+        music_service::set_unavailable(&mut vo);
+    }
+    Ok(vo)
 }
 
 /// 歌词
 #[GET("/api/music/lrc")]
-pub async fn lrc(id: i64) -> Result<Vec<MusicLrc>, BizError> {
+pub async fn lrc(login: Ext<LoginUser>, id: i64) -> Result<Vec<MusicLrc>, BizError> {
     let mut ctx = lib_db::get_context();
+
+    //别人的私有歌曲和不存在的歌曲一样,返回空数组
+    if music_dao::select_one(&mut ctx, id).await.is_ok_and(|it| !music_service::is_visible(&it, login.id)) {
+        return Ok(Vec::new());
+    }
     Ok(music_lrc_dao::select_by_music(&mut ctx, id).await?)
 }
 
@@ -319,12 +346,7 @@ pub struct VideoFileVo {
 #[GET("/api/music/video")]
 pub async fn video(login: Ext<LoginUser>, id: i64) -> Result<VideoVo, BizError> {
     let mut ctx = lib_db::get_context();
-    let Ok(music) = music_dao::select_one(&mut ctx, id).await else {
-        return Err(BizError::not_found());
-    };
-    if music.deleteFlag != 0 {
-        return Err(BizError::not_found());
-    }
+    let music = music_service::get_visible(&mut ctx, id, login.id).await?;
     let mut state = music.videoState;
     if (state == video_task::VIDEO_NONE || state == video_task::VIDEO_FAIL) && video_task::request(id).await? {
         state = video_task::VIDEO_COLLECTING;
@@ -381,12 +403,7 @@ pub async fn audit(login: Ext<LoginUser>, id: i64, audit_state: i64) -> Result<(
         return Err(biz_error!("审核状态不正确"));
     }
     let mut ctx = lib_db::get_context();
-    let Ok(music) = music_dao::select_one(&mut ctx, id).await else {
-        return Err(BizError::not_found());
-    };
-    if music.deleteFlag != 0 {
-        return Err(BizError::not_found());
-    }
+    let music = music_service::get_visible(&mut ctx, id, login.id).await?;
     if music.auditState != audit_state {
         music_dao::set_audit_state(&mut ctx, vec![id], audit_state).await?;
 
@@ -403,8 +420,9 @@ pub async fn correct(login: Ext<LoginUser>, form: form::MusicCorrect) -> Result<
         return Err(BizError::fields(e));
     }
     let mut ctx = db::begin().await?;
-    let Ok(music) = music_dao::select_one(&mut ctx, form.id).await else {
-        return Err(BizError::not_found());
+    let music = match music_dao::select_one(&mut ctx, form.id).await {
+        Ok(it) if music_service::is_visible(&it, login.id) => it,
+        _ => return Err(BizError::not_found()),
     };
     let mut changes = Vec::new();
     let mut name = music.name.clone();
@@ -465,6 +483,9 @@ pub async fn complaint(login: Ext<LoginUser>, form: form::Content) -> Result<(),
         ..Default::default()
     };
     let mut ctx = lib_db::get_context();
+    if music_dao::select_one(&mut ctx, form.id).await.is_ok_and(|it| !music_service::is_visible(&it, login.id)) {
+        return Err(BizError::not_found());
+    }
     music_complaint_dao::insert(&mut ctx, &complaint).await?;
     Ok(())
 }

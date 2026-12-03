@@ -63,6 +63,29 @@ impl FavoriteVo {
     }
 }
 
+/// 查询歌单里的歌曲使用的会员ID:自己的歌单返回所有歌曲(包括作者改成不公开的),别人的歌单(首页的歌单)不返回私有歌曲
+fn query_user_id(favorite: &UserFavorite, login: &LoginUser) -> i64 {
+    if favorite.userId == login.id { -1 } else { login.id }
+}
+
+/// 歌单按当前会员能看到的内容调整:
+/// - 歌曲数和实际返回的歌曲一致
+/// - 别人的歌单(首页的歌单)自动使用的封面是私有歌曲的封面时,不显示封面
+pub async fn adapt_favorite(ctx: &mut DbContext, favorite: &mut UserFavorite, login: &LoginUser) -> Result<(), sqlx::Error> {
+    let user_id = query_user_id(favorite, login);
+    favorite.musicCount = user_music_dao::count_music_by_favorite(ctx, favorite.id, login.is_test as i64, user_id).await?;
+    if favorite.userId == login.id {
+        return Ok(());
+    }
+    let Some(path) = favorite.logo.as_deref().and_then(|it| it.strip_prefix(TEMP_LOGO_PREFIX)) else {
+        return Ok(());
+    };
+    if music_dao::count_private_logo(ctx, path.to_string(), login.id).await? > 0 {
+        favorite.logo = None;
+    }
+    Ok(())
+}
+
 /// 获取歌单,不存在或已删除时返回404
 async fn get_favorite(ctx: &mut DbContext, id: i64) -> Result<UserFavorite, BizError> {
     match user_favorite_dao::select_one(ctx, id).await {
@@ -93,7 +116,10 @@ async fn get_visible_favorite(ctx: &mut DbContext, id: i64, login: &LoginUser) -
 #[GET("/api/favorite/list")]
 pub async fn list(login: Ext<LoginUser>) -> Result<Vec<FavoriteVo>, BizError> {
     let mut ctx = lib_db::get_context();
-    let list = user_favorite_dao::select_by_user(&mut ctx, login.id).await?;
+    let mut list = user_favorite_dao::select_by_user(&mut ctx, login.id).await?;
+    for it in list.iter_mut() {
+        adapt_favorite(&mut ctx, it, &login).await?;
+    }
     Ok(list.into_iter().map(|it| FavoriteVo::new(it, login.id)).collect())
 }
 
@@ -101,7 +127,8 @@ pub async fn list(login: Ext<LoginUser>) -> Result<Vec<FavoriteVo>, BizError> {
 #[GET("/api/favorite/detail")]
 pub async fn detail(login: Ext<LoginUser>, id: i64) -> Result<FavoriteVo, BizError> {
     let mut ctx = lib_db::get_context();
-    let favorite = get_visible_favorite(&mut ctx, id, &login).await?;
+    let mut favorite = get_visible_favorite(&mut ctx, id, &login).await?;
+    adapt_favorite(&mut ctx, &mut favorite, &login).await?;
     Ok(FavoriteVo::new(favorite, login.id))
 }
 
@@ -210,10 +237,10 @@ pub async fn sort(login: Ext<LoginUser>, form: form::FavoriteSort) -> Result<(),
 #[GET("/api/favorite/musics")]
 pub async fn musics(login: Ext<LoginUser>, id: i64) -> Result<Vec<MusicVo>, BizError> {
     let mut ctx = lib_db::get_context();
-    get_visible_favorite(&mut ctx, id, &login).await?;
-    let list = user_music_dao::select_music_by_favorite(&mut ctx, id, login.is_test as i64).await?;
+    let favorite = get_visible_favorite(&mut ctx, id, &login).await?;
+    let list = user_music_dao::select_music_by_favorite(&mut ctx, id, login.is_test as i64, query_user_id(&favorite, &login)).await?;
     let files = music_file_dao::select_by_favorite(&mut ctx, id).await?;
-    Ok(to_music_list(list, &files, vip_service::is_limited(&login)))
+    Ok(to_music_list(list, &files, &login))
 }
 
 /// 我所有歌单里的歌曲(客户端同步用)
@@ -222,15 +249,17 @@ pub async fn all_musics(login: Ext<LoginUser>) -> Result<Vec<MusicVo>, BizError>
     let mut ctx = lib_db::get_context();
     let list = user_music_dao::select_music_by_user(&mut ctx, login.id).await?;
     let files = music_file_dao::select_by_user(&mut ctx, login.id).await?;
-    Ok(to_music_list(list, &files, vip_service::is_limited(&login)))
+    Ok(to_music_list(list, &files, &login))
 }
 
 /// 转换成返回给客户端的歌曲列表
-fn to_music_list(list: Vec<FavoriteMusicTemp>, files: &[crate::dao::music_file_dao::MusicFile], vip_limited: bool) -> Vec<MusicVo> {
+fn to_music_list(list: Vec<FavoriteMusicTemp>, files: &[crate::dao::music_file_dao::MusicFile], login: &LoginUser) -> Vec<MusicVo> {
+    let vip_limited = vip_service::is_limited(login);
     let file_map = music_service::group_files(files);
     list.into_iter()
         .map(|it| {
-            MusicVo {
+            let unavailable = it.privateFlag == 1 && it.uploadUserId != Some(login.id);
+            let mut vo = MusicVo {
                 id: it.id,
                 name: it.name,
                 artist: it.artist,
@@ -241,9 +270,16 @@ fn to_music_list(list: Vec<FavoriteMusicTemp>, files: &[crate::dao::music_file_d
                 favorite_id: Some(it.favoriteId),
                 play_count: None,
                 audit_state: None,
+                is_mine: it.uploadUserId == Some(login.id),
+                is_public: it.privateFlag == 0,
+                is_unavailable: false,
                 files: music_service::files_of(&file_map, it.id, vip_limited),
                 collect: music_service::collect_vo(it.platform, it.extra),
+            };
+            if unavailable {
+                music_service::set_unavailable(&mut vo);
             }
+            vo
         })
         .collect()
 }
@@ -253,8 +289,9 @@ fn to_music_list(list: Vec<FavoriteMusicTemp>, files: &[crate::dao::music_file_d
 pub async fn add_music(login: Ext<LoginUser>, form: form::FavoriteMusic) -> Result<(), BizError> {
     let mut ctx = db::begin().await?;
     let favorite = get_my_favorite(&mut ctx, form.favorite_id, &login).await?;
-    let Ok(music) = music_dao::select_one(&mut ctx, form.music_id).await else {
-        return Err(biz_error!("歌曲不存在"));
+    let music = match music_dao::select_one(&mut ctx, form.music_id).await {
+        Ok(it) if music_service::is_visible(&it, login.id) => it,
+        _ => return Err(biz_error!("歌曲不存在")),
     };
     if user_music_dao::count_by_favorite_music(&mut ctx, form.favorite_id, form.music_id).await? > 0 {
         return Err(biz_error!("歌单里已经有这首歌了"));

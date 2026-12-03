@@ -8,6 +8,8 @@
 -- @param collect_state:i64?
 -- @param audit_state:i64?
 -- @param delete_flag:i64?
+-- @param private_flag:i64?
+-- @param upload_user_id:i64?
 -- @return Music
 select * from music where 1 = 1
 -- @if id != null
@@ -30,6 +32,12 @@ and auditState = :audit_state
 -- @end
 -- @if delete_flag != null
 and deleteFlag = :delete_flag
+-- @end
+-- @if private_flag != null
+and privateFlag = :private_flag
+-- @end
+-- @if upload_user_id != null
+and uploadUserId = :upload_user_id
 -- @end
 
 -- ------------------------------
@@ -83,7 +91,7 @@ update music set logo = :logo where id = :id;
 -- @page
 -- @param name:String? 歌名(模糊匹配)
 -- @param artist:String? 歌手(模糊匹配)
-select name, artist, count(*) as count from music where deleteFlag = 0
+select name, artist, count(*) as count from music where deleteFlag = 0 and privateFlag = 0
 -- @if name != null
 and name like '%' || :name || '%'
 -- @end
@@ -98,7 +106,7 @@ group by name, artist having count(*) > 1
 -- @name page_duplicate_ignore_artist
 -- @page
 -- @param name:String? 歌名(模糊匹配)
-select name, count(*) as count from music where deleteFlag = 0
+select name, count(*) as count from music where deleteFlag = 0 and privateFlag = 0
 -- @if name != null
 and name like '%' || :name || '%'
 -- @end
@@ -116,20 +124,21 @@ select m.id, m.name, m.artist, m.album, m.logo, m.duration, m.collectState, m.au
        (select f.size from music_file f where f.musicId = m.id order by f.bitRate desc limit 1) as size,
        (select f.format from music_file f where f.musicId = m.id order by f.bitRate desc limit 1) as format
 from music m
-where m.deleteFlag = 0 and m.name = :name
+where m.deleteFlag = 0 and m.privateFlag = 0 and m.name = :name
   and (:ignore_artist = 1 or m.artist is :artist)
 order by m.maxBitRate desc, m.id;
 
 -- ------------------------------
 
--- 歌曲详情(不包括已删除的歌曲)
+-- 歌曲详情(不包括已删除的歌曲、别人的私有歌曲)
 -- @name select_detail
 -- @param id:i64
+-- @param user_id:i64 当前会员ID,没有登录时为0,-1:不判断是否私有
 -- @return MusicDetailTemp?
-select m.id, m.name, m.artist, m.album, m.logo, m.duration, m.maxBitRate, m.collectState, m.auditState, m.videoState, c.platform, c.extra
+select m.id, m.name, m.artist, m.album, m.logo, m.duration, m.maxBitRate, m.collectState, m.auditState, m.videoState, m.uploadUserId, m.privateFlag, c.platform, c.extra
 from music m
          left join music_collect c on c.musicId = m.id
-where m.id = :id and m.deleteFlag = 0;
+where m.id = :id and m.deleteFlag = 0 and (m.privateFlag = 0 or m.uploadUserId = :user_id or :user_id = -1);
 
 -- ------------------------------
 
@@ -137,8 +146,10 @@ where m.id = :id and m.deleteFlag = 0;
 -- @name search
 -- @param keys:List<String>
 -- @param is_test:i64 1:只搜索测试歌曲
+-- @param user_id:i64 当前会员ID(自己的私有歌曲也可以搜索到)
 -- @return List<Music>
 select * from music where deleteFlag = 0 and collectState = 100 and auditState != 2 and (:is_test = 0 or testFlag = 1)
+  and (privateFlag = 0 or uploadUserId = :user_id)
 -- @each keys seq=" or " open="and (" close=")" item="key"
 name like '%' || :key || '%' or artist like '%' || :key || '%'
 -- @end
@@ -146,11 +157,12 @@ order by auditState desc limit 2000
 
 -- ------------------------------
 
--- 增加播放次数(已删除的歌曲不计)
+-- 增加播放次数(已删除的歌曲、别人的私有歌曲不计)
 -- @name add_play_count
 -- @param id:i64
 -- @param count:i64
-update music set playCount = playCount + :count where id = :id and deleteFlag = 0;
+-- @param user_id:i64
+update music set playCount = playCount + :count where id = :id and deleteFlag = 0 and (privateFlag = 0 or uploadUserId = :user_id);
 
 -- ------------------------------
 
@@ -244,12 +256,12 @@ where videoState = 1 and id not in (select musicId from music_collect where plat
 
 -- ------------------------------
 
--- 后台选择歌曲时搜索(歌名、歌手包含关键词,或者ID相同),只包括采集完成、没有删除的歌曲,最多20首
+-- 后台选择歌曲时搜索(歌名、歌手包含关键词,或者ID相同),只包括采集完成、没有删除的公开歌曲,最多20首
 -- @name search_admin
 -- @param key:String?
 -- @param id:i64 关键词是数字时的歌曲ID,不是数字时为0
 -- @return List<Music>
-select * from music where deleteFlag = 0 and collectState = 100
+select * from music where deleteFlag = 0 and privateFlag = 0 and collectState = 100
 -- @if key != null
 and (name like '%' || :key || '%' or artist like '%' || :key || '%' or id = :id)
 -- @end
@@ -278,3 +290,43 @@ select (select count(*) from music where logo = :path)
 -- @param limit:i64
 -- @return List<i64>
 select id from music where deleteFlag = 1 and deleteTime < :delete_before order by id limit :limit;
+
+-- ------------------------------
+
+-- 修改是否仅上传人自己可见(不改变审核状态),只修改自己上传的
+-- @name set_private
+-- @param id:i64
+-- @param user_id:i64
+-- @param private_flag:i64
+update music set privateFlag = :private_flag where id = :id and uploadUserId = :user_id;
+
+-- ------------------------------
+
+-- 去掉上传人(管理员把不同会员上传的歌曲合并之后,不再属于某个会员)
+-- @name clear_upload_user
+-- @param id:i64
+update music set uploadUserId = null where id = :id;
+
+-- ------------------------------
+
+-- 封面是不是别人的私有歌曲的封面
+-- @name count_private_logo
+-- @param logo:String
+-- @param user_id:i64 当前会员ID
+-- @return i64
+select count(*) from music where privateFlag = 1 and logo = :logo and uploadUserId != :user_id;
+
+-- ------------------------------
+
+-- 会员注销时,删除会员的私有歌曲(标记为删除,30天之后自动彻底删除)
+-- @name delete_private_by_user
+-- @param user_id:i64
+-- @param delete_time:i64
+update music set deleteFlag = 1, deleteTime = :delete_time where uploadUserId = :user_id and privateFlag = 1 and deleteFlag = 0;
+
+-- ------------------------------
+
+-- 会员注销时,公开的歌曲继续保留,不再属于这个会员
+-- @name clear_upload_user_by_user
+-- @param user_id:i64
+update music set uploadUserId = null where uploadUserId = :user_id and privateFlag = 0;

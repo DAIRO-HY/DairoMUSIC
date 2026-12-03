@@ -19,7 +19,10 @@ CREATE TABLE music
     deleteFlag INTEGER NOT NULL default 0, -- 是否删除
     deleteTime INT8, -- 删除时间(毫秒)
     videoState INTEGER NOT NULL default 0, -- 视频状态 0:未采集 1:采集中 2:有视频 3:没有视频(只有一张图片) 4:后台删除了视频 5:采集失败
-    videoTime  INT8 -- 视频状态的修改时间(毫秒),采集失败后按这个时间判断是否重试
+    videoTime  INT8, -- 视频状态的修改时间(毫秒),采集失败后按这个时间判断是否重试
+    uploadUserId INT8, -- 上传的会员ID,不是会员上传的、以及没有记录上传人的老数据为空
+    privateFlag INTEGER NOT NULL default 0, -- 是否仅上传人自己可见(0:公开)
+    customName INTEGER NOT NULL default 0 -- 上传时是否指定了歌名(指定了就不再使用文件里的歌名)
 );
 CREATE INDEX idx_music_name ON music (name);
 CREATE INDEX idx_music_artist ON music (artist);
@@ -28,3 +31,4 @@ CREATE INDEX idx_music_collected ON music (collectState);
 CREATE INDEX idx_music_audit_state ON music (auditState);
 CREATE INDEX idx_music_delete ON music (deleteFlag);
 CREATE INDEX idx_music_video_state ON music (videoState);
+CREATE INDEX idx_music_private ON music (logo) WHERE privateFlag = 1;

@@ -182,6 +182,11 @@ pub async fn edit(form: form::UserEdit) -> Result<(), BizError> {
         };
         user_dao::update_by_admin(&mut ctx, param).await?;
 
+        //改成注销状态时,和会员自己注销一样处理上传的歌曲
+        if form.state == 2 && user.state != 2 {
+            user_service::clean_uploads(&mut ctx, form.id, time_util::current_millis()).await?;
+        }
+
         //页面上只能选择日期;日期没有修改时保留原来的到期时间(兑换的到期时间精确到毫秒)
         let vip_time = if user.vipTime != 0 && time_util::date_text(user.vipTime) == form.vip_date.trim() { user.vipTime } else { vip_time };
         user_dao::update_vip(&mut ctx, form.id, vip_time, vip_forever).await?;

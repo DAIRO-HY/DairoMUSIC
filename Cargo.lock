@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "DairoMUSIC"
-version = "2.0.9"
+version = "2.0.10"
 dependencies = [
  "argon2",
  "chrono",
@@ -1572,6 +1572,7 @@ dependencies = [
  "rust-embed",
  "sqlx",
  "sqlx-context",
+ "tokio",
 ]
 
 [[package]]

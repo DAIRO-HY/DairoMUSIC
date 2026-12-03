@@ -1,5 +1,6 @@
 //! 返回给客户端的歌曲数据
 
+use crate::dao::music_dao::Music;
 use crate::dao::music_file_dao::MusicFile;
 use crate::service::{collect_service, dfs_service};
 use serde::Serialize;
@@ -35,6 +36,15 @@ pub struct MusicVo {
     // 审核状态 0:待审核 1:通过 2:拒绝(只有信任会员获取歌曲详情时才有)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit_state: Option<i64>,
+
+    // 是不是自己上传的
+    pub is_mine: bool,
+
+    // 是否公开(false:仅上传人自己可见)
+    pub is_public: bool,
+
+    // 作者现在没有公开这首歌,不能播放(只有自己的歌单里收藏的歌曲才会是true)
+    pub is_unavailable: bool,
 
     // 所有音质的文件,按比特率从低到高排序,还没有采集完成时为空数组
     pub files: Vec<FileVo>,
@@ -106,6 +116,28 @@ impl From<&MusicFile> for FileVo {
     }
 }
 
+/// 会员能不能使用这首歌:公开的歌曲,或者自己上传的(不判断是否已删除)
+pub fn is_visible(music: &Music, user_id: i64) -> bool {
+    music.privateFlag == 0 || music.uploadUserId == Some(user_id)
+}
+
+/// 收藏之后作者改成不公开的歌曲:只返回歌名、封面等信息,不返回文件、视频、采集信息
+pub fn set_unavailable(vo: &mut MusicVo) {
+    vo.is_unavailable = true;
+    vo.files = Vec::new();
+    vo.collect = None;
+    vo.audit_state = None;
+    vo.video_state = crate::service::video_task::VIDEO_STATIC;
+}
+
+/// 获取会员可以使用的歌曲;不存在、已删除、别人的私有歌曲都返回404
+pub async fn get_visible(ctx: &mut sqlx_context::DbContext, id: i64, user_id: i64) -> Result<Music, crate::web::biz_error::BizError> {
+    match crate::dao::music_dao::select_one(ctx, id).await {
+        Ok(it) if it.deleteFlag == 0 && is_visible(&it, user_id) => Ok(it),
+        _ => Err(crate::web::biz_error::BizError::not_found()),
+    }
+}
+
 /// 生成采集信息
 pub fn collect_vo(platform: Option<String>, extra: Option<String>) -> Option<CollectVo> {
     let (platform, extra) = (platform?, extra?);
@@ -162,6 +194,7 @@ pub async fn merge(ctx: &mut sqlx_context::DbContext, ids: &[i64], best_id: i64)
         return Err(crate::biz_error!("保留的歌曲不存在"));
     };
     let mut logo = best.logo.clone();
+    let mut other_uploader = false;
     let mut favorite_ids = BTreeSet::new();
     for &id in ids {
         if id == best_id {
@@ -170,6 +203,12 @@ pub async fn merge(ctx: &mut sqlx_context::DbContext, ids: &[i64], best_id: i64)
         let Ok(music) = music_dao::select_one(ctx, id).await else {
             return Err(crate::biz_error!(format!("歌曲{}不存在", id)));
         };
+
+        //私有歌曲只能和同一个人的私有歌曲合并,否则别人会看到私有歌曲,或者上传人失去自己的歌曲
+        if music.privateFlag != best.privateFlag || (best.privateFlag == 1 && music.uploadUserId != best.uploadUserId) {
+            return Err(crate::biz_error!(format!("歌曲{}和{}的公开范围不同,不能合并", id, best_id)));
+        }
+        other_uploader |= music.uploadUserId != best.uploadUserId;
         if logo.is_none() && music.logo.is_some() {
             logo = music.logo.clone();
         }
@@ -183,6 +222,10 @@ pub async fn merge(ctx: &mut sqlx_context::DbContext, ids: &[i64], best_id: i64)
             }
         }
         music_dao::set_deleted(ctx, id, now).await?;
+    }
+    if other_uploader && best.uploadUserId.is_some() {
+        //包含了其他人的歌曲,不再属于某个会员,否则上传人以后删除、改成仅自己可见时,其他人也不能用了
+        music_dao::clear_upload_user(ctx, best_id).await?;
     }
     if logo != best.logo {
         music_dao::update_logo(ctx, best_id, logo).await?;
@@ -287,5 +330,128 @@ async fn purge_expired() {
             Ok(_) => println!("-->歌曲{}删除已超过{}天,已彻底删除", id, PURGE_DAYS),
             Err(e) => eprintln!("-->彻底删除歌曲{}失败: {:?}", id, e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dao::user_favorite_dao::UserFavorite;
+    use crate::dao::user_music_dao::UserMusic;
+    use crate::dao::{music_dao, music_file_dao, user_favorite_dao, user_music_dao};
+    use sqlx_context::DbContext;
+
+    async fn add_music(ctx: &mut DbContext, owner: Option<i64>, private_flag: i64, md5: &str) -> i64 {
+        let music = Music {
+            name: Some("测试歌曲".to_string()),
+            collectState: 100,
+            uploadUserId: owner,
+            privateFlag: private_flag,
+            ..Default::default()
+        };
+        let id = music_dao::insert(ctx, &music).await.unwrap();
+        let file = MusicFile {
+            musicId: id,
+            bitRate: Some(128),
+            format: "mp3".to_string(),
+            md5: Some(md5.to_string()),
+            path: format!("/music/{}.mp3", id),
+            ..Default::default()
+        };
+        music_file_dao::insert(ctx, &file).await.unwrap();
+        id
+    }
+
+    /// 私有歌曲只有上传人能用(数据库连接池是全局的,所有检查放在一个测试里)
+    #[tokio::test]
+    async fn private_music() {
+        let path = std::env::temp_dir().join(format!("dairo-music-test-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        lib_db::init_file(&path).await.unwrap();
+        let mut ctx = lib_db::get_context();
+        let catalog = add_music(&mut ctx, None, 0, "m1").await;
+        let a = add_music(&mut ctx, Some(1), 1, "m2").await;
+        let b = add_music(&mut ctx, Some(2), 1, "m2").await;
+
+        //搜索、详情
+        let search = |list: Vec<Music>| list.into_iter().map(|it| it.id).collect::<std::collections::BTreeSet<_>>();
+        let list = music_dao::search(&mut ctx, vec!["测试".to_string()], 0, 1).await.unwrap();
+        assert_eq!(search(list), [catalog, a].into());
+        let list = music_dao::search(&mut ctx, vec!["没有".to_string(), "歌曲".to_string()], 0, 3).await.unwrap();
+        assert_eq!(search(list), [catalog].into(), "多个关键词用or连接时也不能搜索到别人的私有歌曲");
+        assert!(music_dao::select_detail(&mut ctx, a, 1).await.unwrap().is_some());
+        assert!(music_dao::select_detail(&mut ctx, a, 2).await.unwrap().is_none());
+        assert!(music_dao::select_detail(&mut ctx, a, 0).await.unwrap().is_none(), "分享页");
+        assert!(get_visible(&mut ctx, a, 2).await.is_err());
+
+        //按MD5查询:各自得到自己的,别人查不到
+        for (user, expect) in [(1, Some(a)), (2, Some(b)), (3, None)] {
+            assert_eq!(music_file_dao::select_visible_by_md5(&mut ctx, "m2".to_string(), user).await.unwrap(), expect);
+        }
+
+        //歌单里的歌曲
+        let favorite = UserFavorite { name: "f".to_string(), userId: 1, ..Default::default() };
+        let favorite = user_favorite_dao::insert(&mut ctx, &favorite).await.unwrap();
+        for (id, sort) in [(catalog, 1), (a, 2)] {
+            let it = UserMusic { favoriteId: favorite, musicId: id, userId: 1, nick: None, sort };
+            user_music_dao::insert(&mut ctx, &it).await.unwrap();
+        }
+        for (user, count) in [(1, 2), (2, 1), (-1, 2)] {
+            assert_eq!(user_music_dao::select_music_by_favorite(&mut ctx, favorite, 0, user).await.unwrap().len(), count);
+            assert_eq!(user_music_dao::count_music_by_favorite(&mut ctx, favorite, 0, user).await.unwrap(), count as i64);
+        }
+
+        //收藏了别人的私有歌曲:自己的歌单里保留,歌单分配给其他会员时移除
+        let it = UserMusic { favoriteId: favorite, musicId: b, userId: 1, nick: None, sort: 3 };
+        user_music_dao::insert(&mut ctx, &it).await.unwrap();
+        assert_eq!(user_music_dao::select_music_by_user(&mut ctx, 1).await.unwrap().len(), 3);
+        assert_eq!(user_music_dao::count_by_user_music(&mut ctx, 1, b).await.unwrap(), 1);
+        assert_eq!(user_music_dao::count_by_user_music(&mut ctx, 3, b).await.unwrap(), 0);
+        user_music_dao::delete_others_private(&mut ctx, favorite, 1).await.unwrap();
+        assert_eq!(user_music_dao::count_by_user_music(&mut ctx, 1, b).await.unwrap(), 0);
+        assert_eq!(user_music_dao::count_by_user_music(&mut ctx, 1, a).await.unwrap(), 1);
+
+        //合并:不合并到别人的私有歌曲、别的会员上传的公开歌曲;公开范围不同的也不合并
+        let target = async |ctx: &mut DbContext, md5: &str, private: i64, user: Option<i64>| {
+            music_file_dao::select_merge_target(ctx, md5.to_string(), 0, private, user).await.unwrap()
+        };
+        assert_eq!(target(&mut ctx, "m2", 0, None).await, None);
+        assert_eq!(target(&mut ctx, "m2", 1, Some(3)).await, None);
+        assert_eq!(target(&mut ctx, "m2", 1, Some(1)).await, Some(a));
+        assert_eq!(target(&mut ctx, "m1", 0, Some(1)).await, Some(catalog));
+        assert_eq!(target(&mut ctx, "m1", 1, Some(1)).await, None);
+        assert!(merge(&mut ctx, &[a], catalog).await.is_err());
+        assert!(merge(&mut ctx, &[a], b).await.is_err());
+
+        //播放次数
+        music_dao::add_play_count(&mut ctx, a, 1, 2).await.unwrap();
+        music_dao::add_play_count(&mut ctx, a, 5, 1).await.unwrap();
+        assert_eq!(music_dao::select_one(&mut ctx, a).await.unwrap().playCount, 5);
+
+        //只有上传人能修改公开状态;公开之后别人可以使用,但是不合并到会员上传的歌曲
+        music_dao::set_private(&mut ctx, a, 2, 0).await.unwrap();
+        assert!(get_visible(&mut ctx, a, 2).await.is_err());
+        music_dao::set_private(&mut ctx, a, 1, 0).await.unwrap();
+        assert!(get_visible(&mut ctx, a, 2).await.is_ok());
+        assert_eq!(target(&mut ctx, "m2", 0, Some(3)).await, None);
+        assert_eq!(music_file_dao::select_visible_by_md5(&mut ctx, "m2".to_string(), 2).await.unwrap(), Some(b), "自己的优先");
+
+        //管理员合并不同会员上传的公开歌曲之后,不再属于某个会员
+        merge(&mut ctx, &[catalog], a).await.unwrap();
+        assert_eq!(music_dao::select_one(&mut ctx, a).await.unwrap().uploadUserId, None);
+        assert_eq!(music_file_dao::select_visible_by_md5(&mut ctx, "m1".to_string(), 1).await.unwrap(), None, "不返回已删除的歌曲");
+
+        //注销:删除自己的私有歌曲,公开的保留但不再属于自己,别人的不受影响
+        let own_public = add_music(&mut ctx, Some(2), 0, "m3").await;
+        let other = add_music(&mut ctx, Some(4), 1, "m4").await;
+        music_dao::delete_private_by_user(&mut ctx, 2, 1).await.unwrap();
+        music_dao::clear_upload_user_by_user(&mut ctx, 2).await.unwrap();
+        assert_eq!(music_dao::select_one(&mut ctx, b).await.unwrap().deleteFlag, 1);
+        let it = music_dao::select_one(&mut ctx, own_public).await.unwrap();
+        assert_eq!((it.deleteFlag, it.uploadUserId), (0, None));
+        let it = music_dao::select_one(&mut ctx, other).await.unwrap();
+        assert_eq!((it.deleteFlag, it.uploadUserId), (0, Some(4)));
+        assert_eq!(music_dao::select_purge_ids(&mut ctx, 2, 10).await.unwrap(), vec![b]);
+        let _ = std::fs::remove_file(&path);
     }
 }

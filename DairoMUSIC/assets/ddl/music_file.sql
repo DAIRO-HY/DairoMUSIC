@@ -10,7 +10,8 @@ CREATE TABLE music_file
     frameLength       INTEGER, -- 帧长,包括帧头
     size              INT8         NOT NULL, -- 文件大小
     format            VARCHAR(10)  NOT NULL, -- 文件格式 mp3、wav、ape、flac、mp4等
-    md5               VARCHAR(32) UNIQUE, -- 除去文本信息部分的文件MD5
+    md5               VARCHAR(32), -- 文件MD5(不同会员可以各自上传相同的文件,不唯一)
     path              VARCHAR(512) NOT NULL, -- 存储位置
     UNIQUE (musicId, bitRate)
 );
+CREATE INDEX idx_music_file_md5 ON music_file (md5);

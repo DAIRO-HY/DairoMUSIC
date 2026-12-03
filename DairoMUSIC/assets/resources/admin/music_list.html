@@ -20,6 +20,12 @@
                 <option value="0" selected>未删除</option>
                 <option value="1">已删除</option>
             </select>
+            <select name="privateFlag" class="form-select" style="width: auto; min-width: 120px">
+                <option value="">全部范围</option>
+                <option value="0">公开</option>
+                <option value="1">仅自己可见</option>
+            </select>
+            <input name="uploadUserId" class="form-control" placeholder="上传用户ID" type="number" style="width: 130px">
             <input id="musicFile" type="file" multiple accept=".mp3,.flac,.wav,.ape,.m4a,.aac,.ogg,.wma,audio/*" class="d-none" onchange="onMusicFileChange(this)">
             <button type="button" class="btn btn-primary ms-auto" onclick="$('#musicFile').click()"><i class="bi bi-upload me-1"></i>上传歌曲</button>
         </form>
@@ -73,7 +79,7 @@
             {title: "", render: it => logoHtml(it.logoUrl)},
             {title: "试听", render: it => playButtonHtml(it)},
             {title: "ID", data: "id", sortKey: "id"},
-            {title: "歌名", render: it => `<div class="d-flex align-items-center gap-1"><a href="/admin/music_edit.html?id=${it.id}" class="text-decoration-none">${ellipsis(it.name || "(没有歌名)", 360)}</a>${it.deleteFlag === 1 ? badge("已删除", "danger") : ""}</div>`, sortKey: "name"},
+            {title: "歌名", render: it => `<div class="d-flex align-items-center gap-1"><a href="/admin/music_edit.html?id=${it.id}" class="text-decoration-none">${ellipsis(it.name || "(没有歌名)", 360)}</a>${it.deleteFlag === 1 ? badge("已删除", "danger") : ""}${it.privateFlag === 1 ? badge("仅自己可见", "secondary") : ""}</div>`, sortKey: "name"},
             {title: "歌手", render: it => it.artist ? ellipsis(it.artist, 140) : `<span class="text-secondary">未知</span>`, sortKey: "artist"},
             {title: "专辑", render: it => it.album ? ellipsis(it.album, 140) : `<span class="text-secondary">未知</span>`, sortKey: "album"},
             {title: "时长", render: it => formatDuration(it.duration), sortKey: "duration"},

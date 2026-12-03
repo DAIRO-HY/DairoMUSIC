@@ -15,7 +15,7 @@ struct Assets;
 /// 注意:升级时新增的字段(ALTER TABLE ADD COLUMN)是加在表的最后,建表语句里也必须加在最后,保持顺序一致。
 /// dsl里固定的"select *"语句是按字段的位置读取的,顺序不一致时升级上来的数据库会读错字段。
 /// (music表的auditState是例外:升级上来的数据库在最后,建表语句里在中间,所以music表不能写固定的"select *"语句)
-const VERSION: i32 = 12;
+const VERSION: i32 = 13;
 
 /// 数据库文件名
 pub const DB_FILE_NAME: &str = "dairo-music.sqlite";
@@ -169,6 +169,27 @@ SET userId = (SELECT f.userId FROM user_favorite f WHERE f.id = user_music.favor
 WHERE userId != (SELECT f.userId FROM user_favorite f WHERE f.id = user_music.favoriteId);
 ";
 
+/// 版本12升级到版本13:歌曲增加上传人、是否仅自己可见;歌曲文件的MD5不再唯一(不同会员可以各自上传相同的文件)
+/// SQLite不能直接去掉唯一约束,重新建表。自增序号也要保留,文件ID是客户端缓存的key,删除过的ID不能再使用
+const UPGRADE_V13: &str = "
+ALTER TABLE music ADD COLUMN uploadUserId INT8;
+ALTER TABLE music ADD COLUMN privateFlag INTEGER NOT NULL default 0;
+ALTER TABLE music ADD COLUMN customName INTEGER NOT NULL default 0;
+CREATE INDEX idx_music_private ON music (logo) WHERE privateFlag = 1;
+CREATE TEMP TABLE music_file_seq AS SELECT seq FROM sqlite_sequence WHERE name = 'music_file';
+ALTER TABLE music_file RENAME TO music_file_old;
+";
+
+/// 重新建music_file表之后:复制原来的数据,恢复自增序号
+const UPGRADE_V13_COPY: &str = "
+INSERT INTO music_file (id, musicId, bitRate, sampleRate, dataStartPosition, sampleCount, frameLength, size, format, md5, path)
+SELECT id, musicId, bitRate, sampleRate, dataStartPosition, sampleCount, frameLength, size, format, md5, path FROM music_file_old;
+DROP TABLE music_file_old;
+DELETE FROM sqlite_sequence WHERE name = 'music_file';
+INSERT INTO sqlite_sequence (name, seq) SELECT 'music_file', seq FROM music_file_seq;
+DROP TABLE music_file_seq;
+";
+
 /// 全新安装时的初始数据(菜单、超级管理员角色)
 const INIT_DATA_FILE: &str = "init_data.sql";
 
@@ -319,6 +340,13 @@ async fn upgrade(with_init_data: bool) -> Result<(), Box<dyn Error>> {
             sqlx::raw_sql(UPGRADE_V12).execute(&mut *tx).await?;
             tx.commit().await?;
         }
+        if version < 13 {
+            let mut tx = (&mut *conn).begin().await?;
+            sqlx::raw_sql(UPGRADE_V13).execute(&mut *tx).await?;
+            execute_sql_file(&mut tx, "music_file.sql").await?;
+            sqlx::raw_sql(UPGRADE_V13_COPY).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
     }
 
     //设置数据库版本号(版本号没变时不写库)
@@ -338,4 +366,49 @@ async fn execute_sql_file(conn: &mut SqliteConnection, sql_file: &str) -> Result
     let sql_str = std::str::from_utf8(sql_mbed.data.as_ref())?;
     sqlx::raw_sql(sql_str).execute(&mut *conn).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 版本12的数据库升级到版本13:数据和自增序号不变,老歌曲都是公开的,允许相同的MD5
+    #[tokio::test]
+    async fn upgrade_v13() {
+        let path = std::env::temp_dir().join(format!("dairo-music-upgrade-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        init_pool(&path);
+        let pool = get();
+        sqlx::raw_sql(
+            "
+            CREATE TABLE music (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name VARCHAR(300), logo VARCHAR(512));
+            CREATE TABLE music_file (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, musicId INT8 NOT NULL, bitRate INTEGER, sampleRate INTEGER,
+                dataStartPosition INTEGER, sampleCount INTEGER, frameLength INTEGER, size INT8 NOT NULL, format VARCHAR(10) NOT NULL,
+                md5 VARCHAR(32) UNIQUE, path VARCHAR(512) NOT NULL, UNIQUE (musicId, bitRate));
+            INSERT INTO music (name) VALUES ('a');
+            INSERT INTO music_file (id, musicId, bitRate, size, format, md5, path) VALUES (5, 1, 128, 10, 'mp3', 'x', '/a'), (9, 1, 320, 20, 'mp3', 'y', '/b');
+            DELETE FROM music_file WHERE id = 9;
+            PRAGMA USER_VERSION = 12;
+            ",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        upgrade(true).await.unwrap();
+
+        let (private_flag, user_id): (i64, Option<i64>) = sqlx::query_as("select privateFlag, uploadUserId from music").fetch_one(&pool).await.unwrap();
+        assert_eq!((private_flag, user_id), (0, None));
+        let file: (i64, i64, String, String) = sqlx::query_as("select id, bitRate, md5, path from music_file").fetch_one(&pool).await.unwrap();
+        assert_eq!(file, (5, 128, "x".to_string(), "/a".to_string()));
+
+        //相同的MD5可以再添加,删除过的文件ID不再使用
+        sqlx::query("INSERT INTO music_file (musicId, bitRate, size, format, md5, path) VALUES (2, 128, 10, 'mp3', 'x', '/c')").execute(&pool).await.unwrap();
+        let id: i64 = sqlx::query_scalar("select max(id) from music_file").fetch_one(&pool).await.unwrap();
+        assert_eq!(id, 10);
+
+        //同一首歌的同一个音质还是只能有一个文件
+        assert!(sqlx::query("INSERT INTO music_file (musicId, bitRate, size, format, md5, path) VALUES (2, 128, 10, 'mp3', 'z', '/d')").execute(&pool).await.is_err());
+        let _ = std::fs::remove_file(&path);
+    }
 }

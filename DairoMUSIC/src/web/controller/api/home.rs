@@ -3,7 +3,7 @@
 use crate::dao::{swiper_dao, useful_dao, user_favorite_dao};
 use crate::service::dfs_service;
 use crate::web::biz_error::BizError;
-use crate::web::controller::api::favorite::FavoriteVo;
+use crate::web::controller::api::favorite::{adapt_favorite, FavoriteVo};
 use crate::web::filter::user_auth::LoginUser;
 use hyperoute_core::Ext;
 use hyperoute_macro::GET;
@@ -71,6 +71,10 @@ pub async fn useful(login: Ext<LoginUser>) -> Result<Vec<UsefulVo>, BizError> {
     } else {
         user_favorite_dao::select_by_ids(&mut ctx, all_ids).await?
     };
+    let mut favorites = favorites;
+    for it in favorites.iter_mut() {
+        adapt_favorite(&mut ctx, it, &login).await?;
+    }
     let mut favorite_map: HashMap<i64, _> = favorites.into_iter().map(|it| (it.id, it)).collect();
     let mut result = Vec::new();
     for group in groups {

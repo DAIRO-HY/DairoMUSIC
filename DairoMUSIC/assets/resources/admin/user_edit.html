@@ -75,9 +75,13 @@
     </div>
 </main>
 <script>
+    /** 修改之前的状态 */
+    let oldState = null
+
     $(function () {
         $.ajaxByData("/admin/api/user/detail").add("id", getParam("id", "0")).success(data => {
             $("#form").bindValue(data)
+            oldState = data.id === 0 ? null : data.state
 
             //到期时间只显示日期
             $("input[name='vipDate']").val(data.vipTime ? formatTime(data.vipTime).substring(0, 10) : "")
@@ -97,6 +101,14 @@
     })
 
     function onSubmitClick() {
+        if (oldState !== null && oldState !== 2 && $("select[name='state']").val() === "2") {
+            confirmDo("确定要注销这个用户吗?用户上传的私有歌曲会一起删除,以后把状态改回有效也不会恢复。", submit)
+        } else {
+            submit()
+        }
+    }
+
+    function submit() {
         $("#form").ajaxByForm().success(() => {
             location.href = "/admin/user_list.html"
         }).post()

@@ -557,6 +557,8 @@ pub struct UserEditInfo {
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Pwd {
+    // 免注册会员没有密码,可以不传
+    #[serde(default)]
     pub pwd: String,
 }
 

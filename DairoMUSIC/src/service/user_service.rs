@@ -3,7 +3,7 @@
 use crate::dao::user_dao::User;
 use crate::dao::user_favorite_dao::UserFavorite;
 use crate::dao::user_login_dao::UserLogin;
-use crate::dao::{user_dao, user_favorite_dao, user_login_dao};
+use crate::dao::{music_dao, user_dao, user_favorite_dao, user_login_dao};
 use crate::util::time_util;
 use rand::distr::{Alphanumeric, SampleString};
 use sqlx_context::DbContext;
@@ -62,6 +62,14 @@ pub async fn register(ctx: &mut DbContext, email: String, pwd: Option<String>, t
     let id = user_dao::insert(ctx, &user).await?;
     add_like_favorite(ctx, id, now).await?;
     Ok(id)
+}
+
+/// 会员注销时处理会员上传的歌曲(APP里注销、后台改成注销状态共用)
+/// 私有歌曲删除(30天之后自动彻底删除);公开的歌曲保留,不再属于这个会员
+pub async fn clean_uploads(ctx: &mut DbContext, user_id: i64, now: i64) -> Result<(), sqlx::Error> {
+    music_dao::delete_private_by_user(ctx, user_id, now).await?;
+    music_dao::clear_upload_user_by_user(ctx, user_id).await?;
+    Ok(())
 }
 
 /// 添加登录记录,返回登录票据(同一台设备只保留一条)

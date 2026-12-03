@@ -291,20 +291,23 @@ pub async fn modify_pwd(login: Ext<LoginUser>, form: form::ModifyPwd) -> Result<
     Ok(())
 }
 
-/// 注销账号:账号不能再登录,邮箱可以重新注册
+/// 注销账号:账号不能再登录,邮箱可以重新注册;私有歌曲一起删除,公开的歌曲保留
+/// 免注册会员不需要密码,注销之后同一台设备再次免注册使用时是新的会员
 #[POST("/api/user/unregister")]
 pub async fn unregister(login: Ext<LoginUser>, form: form::Pwd) -> Result<(), BizError> {
-    if login.is_temp {
-        return Err(biz_error!("临时账号无需注销,卸载软件即可"));
-    }
     let mut ctx = db::begin().await?;
     let user = user_dao::select_one(&mut ctx, login.id).await?;
-    let hash = user.pwd.unwrap_or_default();
-    if hash.is_empty() || !pwd_util::verify(&form.pwd, &hash).await {
-        return Err(BizError::field("pwd", "密码不正确"));
+
+    //在事务里按数据库判断是不是免注册会员(可能刚刚在别的设备绑定了邮箱),免注册会员没有密码
+    if user.tempFlag != 1 {
+        let hash = user.pwd.unwrap_or_default();
+        if hash.is_empty() || !pwd_util::verify(&form.pwd, &hash).await {
+            return Err(BizError::field("pwd", "密码不正确"));
+        }
     }
-    let suffix = format!("_{}", time_util::current_millis());
-    user_dao::unregister(&mut ctx, login.id, suffix).await?;
+    let now = time_util::current_millis();
+    user_dao::unregister(&mut ctx, login.id, format!("_{}", now)).await?;
+    user_service::clean_uploads(&mut ctx, login.id, now).await?;
     user_login_dao::delete_by_user(&mut ctx, login.id).await?;
     ctx.commit().await?;
     Ok(())

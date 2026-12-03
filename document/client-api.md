@@ -72,7 +72,7 @@
 | `POST /api/user/edit` | 是 | `nick` | 修改昵称 |
 | `POST /api/user/avatar` | 是 | multipart:`file` | 上传头像(JPG/PNG/WEBP),返回头像地址。不限制图片大小,客户端不需要裁切、压缩,服务端居中裁切成正方形并缩小到800x800 |
 | `POST /api/user/modify_pwd` | 是 | `oldPwd`、`pwd` | 修改密码,其他设备需要重新登录 |
-| `POST /api/user/unregister` | 是 | `pwd` | 注销账号,注销后邮箱可以重新注册 |
+| `POST /api/user/unregister` | 是 | `pwd`(免注册会员不用传) | 注销账号,注销后邮箱可以重新注册。免注册会员(`isTemp` 为 true)也可以注销,注销后同一台设备再次免注册使用时是新的会员。会员的私有歌曲一起删除(30天之后彻底删除,不能找回);公开的歌曲保留,不再属于任何会员。VIP也会失去 |
 | `DELETE /api/user/logout` | 是 | | 退出登录 |
 
 ## 歌曲
@@ -89,6 +89,9 @@
   "videoState": 2,
   "playCount": 128,
   "favoriteId": 1,
+  "isMine": false,
+  "isPublic": true,
+  "isUnavailable": false,
   "files": [
     {
       "id": 203337, "md5": "文件的MD5,老数据可能为null",
@@ -111,6 +114,8 @@
 - `favoriteId` 只有歌单里的歌曲才有。
 - `playCount` 播放次数,只有曲库的搜索结果(`/api/music/search`)才有。
 - `auditState` 审核状态,只有信任会员调用 `/api/music/detail` 时才有,其他情况没有这个字段。见下面的"信任会员"。
+- `isMine` 是不是自己上传的;`isPublic` 是否公开,false 表示仅上传人自己可见。见下面的"上传的歌曲"。
+- `isUnavailable` 为 true 表示作者现在没有公开这首歌,不能播放,提示"作者未公开该歌曲"。所有歌曲都有这个字段,其他情况为 false。见下面的"上传的歌曲"。
 - `files` 是这首歌所有音质的文件,按 `bitRate` 从低到高排序;空数组表示还没有采集完成,可以用 `collect.url` 播放。
 - 文件的 `vipOnly` 为 true 表示只有VIP才能听,这时 `url` 为 null。见下面的"VIP"。
 - 文件的 `id` 是文件ID,不会改变,可以用来做缓存的key(DairoDFS的地址变了也不影响)。
@@ -131,8 +136,26 @@
 | `POST /api/music/audit` | `id`、`auditState` | 信任会员审核歌曲,见下面的"信任会员" |
 | `POST /api/music/complaint` | `id`、`content` | 投诉 |
 | `GET /api/music/complaint_samples` | | 投诉理由的选项 |
-| `GET /api/music/upload/by_md5` | `md5` | 曲库里已经有这个文件时返回歌曲ID,没有时404 |
-| `POST /api/music/upload` | `name`(带扩展名的文件名,URL参数);请求体直接放文件内容 | 上传本地歌曲(mp3、flac、wav、ape、m4a、aac、ogg、wma,500MB以内),返回歌曲ID。后台处理完成之前 `files` 为空数组 |
+| `GET /api/music/upload/by_md5` | `md5` | 已经有这个文件时返回歌曲ID,没有时404。只匹配公开的歌曲和自己的私有歌曲(不包括已删除的),自己上传的优先 |
+| `POST /api/music/upload` | URL参数:`name`(带扩展名的文件名,必填)、`isPublic`、`title`、`artist`、`album`;请求体直接放文件内容 | 上传本地歌曲(mp3、flac、wav、ape、m4a、aac、ogg、wma,500MB以内),返回歌曲ID。后台处理完成之前 `files` 为空数组 |
+| `POST /api/music/upload/visibility` | `id`、`isPublic` | 修改自己上传的歌曲是否公开 |
+| `POST /api/music/upload/delete` | `id` | 删除自己上传的歌曲 |
+
+## 上传的歌曲
+
+会员上传的歌曲可以公开,也可以仅自己可见(私有)。
+
+- **isPublic**:只能是 `true` 或 `false`,其他值返回400。`false`:仅自己可见。**不传时是公开**(老的客户端没有这个参数,保持原来的行为),新的客户端要每次都明确传。
+- **title、artist、album**:歌名最长300个字,歌手、专辑最长128个字,超过时返回字段错误(`code=2`)。指定了就用指定的;没有指定时使用文件里的信息,文件里也没有时用文件名做歌名。
+- **私有歌曲只有上传人能用**:搜索、详情、歌词、视频、歌单、添加到歌单、分享页、按MD5查询等,别人访问时和歌曲不存在一样(信任会员也一样)。管理员在后台可以看到。
+- **公开的歌曲**按原来的规则审核:待审核的也可以搜索到,被拒绝的搜索不到。改成私有再改回公开,审核状态不变。
+- **修改、删除**只能操作自己上传的歌曲:公开的歌曲但不是自己上传的返回403;别人的私有歌曲、不存在的歌曲返回404。
+- **改成私有之后**,已经收藏的人自己的歌单里(`/api/favorite/musics`、`/api/favorite/all_musics`)继续返回这首歌,`isUnavailable` 为 true:歌名、歌手、专辑、封面照常返回,`files` 为空数组,`collect` 为 null,`videoState` 为3。`/api/music/detail` 也返回同样的结构(歌曲不在自己的歌单里时404)。其他接口(搜索、添加到歌单、歌词、视频、分享页)仍按不存在处理,首页的歌单里别人也看不到。可以从歌单移除,移除之后不能再添加。改回公开之后自动恢复。
+- **删除之后**,所有人的歌单里都看不到这首歌。
+- **删除**会从自己的歌单里移除;和后台删除一样先标记为删除,30天之后自动彻底删除。
+- **相同的文件**:不同会员可以各自上传,互不影响。后台处理时,公开的上传会合并到曲库里相同的公开歌曲(不是会员上传的),合并之后 `isMine` 为 false;自己上传的相同文件,公开范围也相同时合并成一首。合并之后原来的歌曲ID不再存在,歌单里的会自动换成合并后的歌曲。
+- 以前(没有记录上传人的版本)上传的歌曲,`isMine` 都是 false,都是公开的。
+- 文件的播放地址不需要登录:地址里有随机的文件名,猜不到,但是拿到地址的人都可以播放。歌曲改成私有之后,以前拿到的地址仍然有效。
 
 ## 信任会员
 
@@ -224,6 +247,7 @@
 {"id": 1, "name": "我喜欢的音乐", "description": null, "logo": "封面地址", "isLike": true, "musicCount": 130, "isMine": true}
 ```
 - `isLike` 为"我喜欢"歌单,不能删除、不能改名,`logo` 为 null,客户端显示固定的图标。
+- `musicCount` 和 `/api/favorite/musics` 实际返回的条数一致(不包括已删除的歌曲)。
 - 没有上传封面时,`logo` 自动使用最近添加的歌曲的封面。
 - 只能查看自己的歌单,以及首页推荐、轮播里的歌单。
 

@@ -51,6 +51,8 @@ pub async fn list(
     collect_state: Option<i64>,
     audit_state: Option<i64>,
     delete_flag: Option<i64>,
+    private_flag: Option<i64>,
+    upload_user_id: Option<i64>,
 ) -> Result<PageData<MusicItem>, BizError> {
     let page_in = page.to_page_in(&["id", "name", "artist", "album", "duration", "playCount", "date", "collectState", "auditState", "maxBitRate"], "id", "desc");
     let param = music_dao::PageListParam {
@@ -61,6 +63,8 @@ pub async fn list(
         collect_state,
         audit_state,
         delete_flag,
+        private_flag,
+        upload_user_id,
     };
     let mut ctx = lib_db::get_context();
     let (total, list) = music_dao::page_list(&mut ctx, page_in, param).await?;
@@ -408,5 +412,5 @@ pub async fn upload_logo(form: LogoUpload) -> Result<Option<String>, BizError> {
 /// - name 文件名(带扩展名),去掉扩展名后作为歌名
 #[POST("/admin/api/music/upload")]
 pub async fn upload(name: String, body: BodyStream) -> Result<i64, BizError> {
-    music_upload::save_upload(name, body, music_upload::SOURCE_ADMIN_UPLOAD).await
+    music_upload::save_upload(name, body, music_upload::UploadInfo::default()).await
 }

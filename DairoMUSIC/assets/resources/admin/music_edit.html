@@ -100,6 +100,8 @@
             const rows = [
                 ["ID", data.id],
                 ["审核状态", auditStateBadge(data.auditState)],
+                ["公开范围", data.privateFlag === 1 ? "仅上传用户自己可见" : "公开"],
+                ["上传用户ID", data.uploadUserId == null ? "" : String(data.uploadUserId)],
                 ["时长", formatDuration(data.duration)],
                 ["音质", bitRateText(data.maxBitRate)],
                 ["播放次数", data.playCount],

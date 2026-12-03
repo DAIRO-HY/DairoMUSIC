@@ -162,6 +162,11 @@ pub async fn assign(form: form::FavoriteAssign) -> Result<(), BizError> {
     };
     user_favorite_dao::set_owner(&mut ctx, form.id, user_id).await?;
     user_music_dao::update_user_by_favorite(&mut ctx, form.id, user_id).await?;
+    if user_id != 0 && user_id != favorite.userId {
+        //歌单所有者可以看到歌单里别人的私有歌曲的歌名等信息,新的所有者不能看到
+        user_music_dao::delete_others_private(&mut ctx, form.id, user_id).await?;
+        user_favorite_dao::refresh_music_count(&mut ctx, form.id).await?;
+    }
     ctx.commit().await?;
     Ok(())
 }
@@ -226,7 +231,7 @@ async fn get_admin_favorite(ctx: &mut DbContext, id: i64) -> Result<UserFavorite
 pub async fn detail(id: i64) -> Result<FavoriteDetail, BizError> {
     let mut ctx = lib_db::get_context();
     let favorite = get_admin_favorite(&mut ctx, id).await?;
-    let musics = user_music_dao::select_music_by_favorite(&mut ctx, id, 0)
+    let musics = user_music_dao::select_music_by_favorite(&mut ctx, id, 0, -1)
         .await?
         .into_iter()
         .map(|it| PickItem {

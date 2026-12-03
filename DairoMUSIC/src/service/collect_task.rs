@@ -215,21 +215,8 @@ async fn process(collect: &MusicCollect, work_dir: &Path) -> Result<String, Stri
     }
 
     //4.和曲库里已有的歌曲相同时,合并到已有的歌曲
-    for file in &files {
-        let existing = music_file_dao::select_by_md5(&mut ctx, file.md5.clone()).await.map_err(|e| e.to_string())?;
-        let Some(existing) = existing.filter(|it| it.musicId != collect.musicId) else {
-            continue;
-        };
-
-        //相同的歌曲已经被删除时(后台删除后重新上传、或者以前被合并掉的歌曲),不能合并到已删除的歌曲,否则当前歌曲也跟着消失
-        //文件的MD5不能重复,先彻底删除那首已删除的歌曲,当前歌曲按新歌曲处理
-        let deleted = music_dao::select_one(&mut ctx, existing.musicId).await.map_or(true, |it| it.deleteFlag == 1);
-        if deleted {
-            memo(collect, &format!("彻底删除已删除的相同歌曲{}", existing.musicId)).await;
-            music_service::purge(existing.musicId).await.map_err(|e| format!("彻底删除已删除的相同歌曲{}失败:{}", existing.musicId, e))?;
-            continue;
-        }
-        return merge_to_existing(collect, &files, existing.musicId).await;
+    if let Some(existing_id) = find_merge_target(&mut ctx, collect.musicId, &files).await? {
+        return merge_to_existing(collect, &files, existing_id).await;
     }
 
     //5.上传
@@ -257,18 +244,36 @@ async fn process(collect: &MusicCollect, work_dir: &Path) -> Result<String, Stri
     let name = if is_youtube {
         //采集平台搜索时的歌名已经转换成简体,文件里的歌名是原始的标题,不使用
         music.name.clone()
+    } else if music.customName == 1 {
+        music.name.clone()
     } else {
         info.title.clone().or(music.name.clone())
     };
+
+    //上传时指定了歌手、专辑的优先,没有指定时使用文件里的
+    let (artist, album) = if is_youtube {
+        (info.artist.clone().or(music.artist.clone()), info.album.clone().or(music.album.clone()))
+    } else {
+        (music.artist.clone().or(info.artist.clone()), music.album.clone().or(info.album.clone()))
+    };
     let mut ctx = crate::db::begin().await.map_err(|e| e.to_string())?;
+
+    //处理的过程中同样的歌曲可能刚刚处理完成(MD5没有唯一约束,要在事务里再检查一次),等重试时合并
+    if find_merge_target(&mut ctx, collect.musicId, &files).await?.is_some() {
+        drop(ctx);
+        let mut paths: Vec<String> = music_files.into_iter().map(|it| it.path).collect();
+        paths.extend(logo);
+        file_clean_service::remove_unused(paths).await;
+        return Err("相同的歌曲刚刚处理完成,等待重试时合并".to_string());
+    }
     for it in &music_files {
         music_file_dao::insert(&mut ctx, it).await.map_err(|e| e.to_string())?;
     }
     let param = music_dao::UpdateCollectedParam {
         id: collect.musicId,
         name,
-        artist: info.artist.clone().or(music.artist.clone()),
-        album: info.album.clone().or(music.album.clone()),
+        artist,
+        album,
         logo: logo.clone().or(old_logo.clone()),
         duration: info.duration,
         year: info.year.or(music.year),
@@ -292,6 +297,21 @@ async fn process(collect: &MusicCollect, work_dir: &Path) -> Result<String, Stri
         file_clean_service::remove_replaced(old_logo, logo.as_deref());
     }
     Ok(format!("处理成功,{}个文件", music_files.len()))
+}
+
+/// 曲库里可以合并到的相同歌曲;没有时返回None
+/// 按当前的公开范围判断(处理的过程中会员可能修改)
+async fn find_merge_target(ctx: &mut sqlx_context::DbContext, music_id: i64, files: &[AudioFile]) -> Result<Option<i64>, String> {
+    let music = music_dao::select_one(ctx, music_id).await.map_err(|_| "歌曲不存在".to_string())?;
+    for file in files {
+        let target = music_file_dao::select_merge_target(ctx, file.md5.clone(), music_id, music.privateFlag, music.uploadUserId)
+            .await
+            .map_err(|e| e.to_string())?;
+        if target.is_some() {
+            return Ok(target);
+        }
+    }
+    Ok(None)
 }
 
 /// 读取文件大小和MD5
@@ -360,6 +380,13 @@ async fn merge_to_existing(collect: &MusicCollect, files: &[AudioFile], existing
         better.push(upload(existing_id, file, &info).await?);
     }
     let mut ctx = crate::db::begin().await.map_err(|e| e.to_string())?;
+
+    //上传文件的过程中,会员可能修改了公开范围、删除了歌曲,要在事务里再检查一次
+    if find_merge_target(&mut ctx, collect.musicId, files).await? != Some(existing_id) {
+        drop(ctx);
+        file_clean_service::remove_unused(better.into_iter().map(|it| it.path).collect()).await;
+        return Err("相同的歌曲有变化,等待重试".to_string());
+    }
     for it in &better {
         music_file_dao::insert(&mut ctx, it).await.map_err(|e| e.to_string())?;
     }
