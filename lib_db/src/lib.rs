@@ -15,7 +15,7 @@ struct Assets;
 /// 注意:升级时新增的字段(ALTER TABLE ADD COLUMN)是加在表的最后,建表语句里也必须加在最后,保持顺序一致。
 /// dsl里固定的"select *"语句是按字段的位置读取的,顺序不一致时升级上来的数据库会读错字段。
 /// (music表的auditState是例外:升级上来的数据库在最后,建表语句里在中间,所以music表不能写固定的"select *"语句)
-const VERSION: i32 = 13;
+const VERSION: i32 = 14;
 
 /// 数据库文件名
 pub const DB_FILE_NAME: &str = "dairo-music.sqlite";
@@ -190,6 +190,13 @@ INSERT INTO sqlite_sequence (name, seq) SELECT 'music_file', seq FROM music_file
 DROP TABLE music_file_seq;
 ";
 
+/// 版本13升级到版本14:去掉deleteFlag的索引,改成只包含已删除歌曲的索引
+/// 原来的索引让SQLite在查询歌单的歌曲时先找出所有没删除的歌曲(几乎整个曲库),推荐歌单的接口要几十秒
+const UPGRADE_V14: &str = "
+DROP INDEX IF EXISTS idx_music_delete;
+CREATE INDEX idx_music_deleted ON music (deleteTime) WHERE deleteFlag = 1;
+";
+
 /// 全新安装时的初始数据(菜单、超级管理员角色)
 const INIT_DATA_FILE: &str = "init_data.sql";
 
@@ -347,6 +354,11 @@ async fn upgrade(with_init_data: bool) -> Result<(), Box<dyn Error>> {
             sqlx::raw_sql(UPGRADE_V13_COPY).execute(&mut *tx).await?;
             tx.commit().await?;
         }
+        if version < 14 {
+            let mut tx = (&mut *conn).begin().await?;
+            sqlx::raw_sql(UPGRADE_V14).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
     }
 
     //设置数据库版本号(版本号没变时不写库)
@@ -381,7 +393,9 @@ mod tests {
         let pool = get();
         sqlx::raw_sql(
             "
-            CREATE TABLE music (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name VARCHAR(300), logo VARCHAR(512));
+            CREATE TABLE music (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name VARCHAR(300), logo VARCHAR(512),
+                deleteFlag INTEGER NOT NULL default 0, deleteTime INT8);
+            CREATE INDEX idx_music_delete ON music (deleteFlag);
             CREATE TABLE music_file (
                 id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, musicId INT8 NOT NULL, bitRate INTEGER, sampleRate INTEGER,
                 dataStartPosition INTEGER, sampleCount INTEGER, frameLength INTEGER, size INT8 NOT NULL, format VARCHAR(10) NOT NULL,
@@ -409,6 +423,13 @@ mod tests {
 
         //同一首歌的同一个音质还是只能有一个文件
         assert!(sqlx::query("INSERT INTO music_file (musicId, bitRate, size, format, md5, path) VALUES (2, 128, 10, 'mp3', 'z', '/d')").execute(&pool).await.is_err());
+
+        //版本14:deleteFlag的索引换成只包含已删除歌曲的索引
+        let indexes: Vec<String> = sqlx::query_scalar("select name from sqlite_master where type = 'index' and tbl_name = 'music' and name like 'idx_music_delete%'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(indexes, vec!["idx_music_deleted".to_string()]);
         let _ = std::fs::remove_file(&path);
     }
 }

@@ -29,6 +29,8 @@ CREATE INDEX idx_music_artist ON music (artist);
 CREATE INDEX idx_music_tag ON music (tag);
 CREATE INDEX idx_music_collected ON music (collectState);
 CREATE INDEX idx_music_audit_state ON music (auditState);
-CREATE INDEX idx_music_delete ON music (deleteFlag);
+-- 只包含已删除的歌曲(自动彻底删除时使用);不能对deleteFlag建普通索引,没删除的歌曲占绝大多数,
+-- SQLite会用它查找没删除的歌曲,结果要扫描整个曲库(歌单的歌曲数等查询非常慢)
+CREATE INDEX idx_music_deleted ON music (deleteTime) WHERE deleteFlag = 1;
 CREATE INDEX idx_music_video_state ON music (videoState);
 CREATE INDEX idx_music_private ON music (logo) WHERE privateFlag = 1;
