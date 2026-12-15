@@ -4,6 +4,11 @@
 
 DairoMUSIC是一个音乐服务端，为DairoMUSIC客户端提供曲库、歌单、搜索、在线播放等功能，并带有后台管理系统。
 
+## 客户端下载
+
+- Android：[GitHub Releases](https://github.com/DAIRO-HY/DairoMUSIC-Android/releases/latest)
+- iOS：[App Store](https://apps.apple.com/app/id6474603071)
+
 ## 产品特色
 
 ### 1). 轻量级
