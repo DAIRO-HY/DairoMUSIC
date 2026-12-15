@@ -24,6 +24,94 @@
         audio {
             width: 100%;
         }
+
+        /* 客户端下载:每个平台一个按钮,3列 */
+        .app-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+
+        .app-item {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            padding: 14px 4px 12px;
+            border-radius: 14px;
+            color: #e5e7eb;
+            text-decoration: none;
+            background: rgba(255, 255, 255, .05);
+            border: 1px solid rgba(255, 255, 255, .08);
+            transition: background .15s, transform .15s;
+        }
+
+        .app-item:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, .1);
+            transform: translateY(-2px);
+        }
+
+        .app-icon {
+            height: 28px;
+            font-size: 24px;
+            line-height: 28px;
+        }
+
+        /* 鸿蒙没有图标,用文字代替 */
+        .app-icon-text {
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .app-name {
+            font-size: 13px;
+        }
+
+        .app-state {
+            font-size: 11px;
+            color: #9ca3af;
+        }
+
+        /* 还没有发布的平台 */
+        .app-item.disabled {
+            opacity: .45;
+        }
+
+        /* 访问者当前使用的平台 */
+        .app-item.current {
+            border-color: transparent;
+            background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+            box-shadow: 0 8px 20px rgba(99, 102, 241, .4);
+        }
+
+        .app-item.current .app-state {
+            color: rgba(255, 255, 255, .8);
+        }
+
+        .toast-tip {
+            position: fixed;
+            left: 50%;
+            bottom: 40px;
+            z-index: 1000;
+            padding: 10px 20px;
+            border-radius: 999px;
+            color: #fff;
+            font-size: 14px;
+            white-space: nowrap;
+            background: rgba(15, 23, 42, .92);
+            border: 1px solid rgba(255, 255, 255, .12);
+            transform: translate(-50%, 10px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity .2s, transform .2s;
+        }
+
+        .toast-tip.show {
+            opacity: 1;
+            transform: translate(-50%, 0);
+        }
     </style>
 </head>
 <body class="d-flex align-items-center py-4 px-3">
@@ -36,12 +124,60 @@
     </div>
     <div id="message" class="py-5 text-secondary">加载中…</div>
     <hr class="border-secondary my-4">
-    <div class="d-flex flex-wrap justify-content-center gap-2">
-        <a id="app" class="btn btn-outline-light btn-sm" href="/download.html"><i class="bi bi-phone me-1"></i>下载 DairoMUSIC App</a>
-        <a class="btn btn-outline-light btn-sm" href="https://apps.apple.com/app/id6474603071" target="_blank"><i class="bi bi-apple me-1"></i>下载 DairoMUSIC iOS 版</a>
-    </div>
+    <div class="small text-secondary mb-3">下载 DairoMUSIC 客户端</div>
+    <div id="apps" class="app-grid"></div>
 </div>
+<div id="tip" class="toast-tip"></div>
 <script>
+    //客户端下载:url为空的是还没有发布的平台,点击时提示正在开发中
+    const APPS = [
+        {key: "android", name: "Android", icon: "bi-android2", url: ""},
+        {key: "ios", name: "iPhone", icon: "bi-apple", url: "https://apps.apple.com/app/id6474603071"},
+        {key: "harmony", name: "鸿蒙", text: "鸿", url: ""},
+        {key: "windows", name: "Windows", icon: "bi-windows", url: ""},
+        {key: "mac", name: "Mac", icon: "bi-apple", url: ""},
+        {key: "linux", name: "Linux", icon: "bi-terminal", url: ""},
+    ]
+
+    //访问者当前使用的平台(鸿蒙要在Android之前判断,iPad的系统可能显示为Mac)
+    function currentPlatform() {
+        const ua = navigator.userAgent
+        if (/HarmonyOS|OpenHarmony/i.test(ua)) return "harmony"
+        if (/Android/i.test(ua)) return "android"
+        if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return "ios"
+        if (/Windows/i.test(ua)) return "windows"
+        if (/Macintosh|Mac OS X/i.test(ua)) return "mac"
+        if (/Linux|X11/i.test(ua)) return "linux"
+        return ""
+    }
+
+    function renderApps() {
+        const current = currentPlatform()
+        $("#apps").html(APPS.map(it => {
+            const icon = it.icon
+                ? `<i class="app-icon bi ${it.icon}"></i>`
+                : `<span class="app-icon app-icon-text">${text(it.text)}</span>`
+            const state = it.url ? (it.version ? text(it.version) : "下载") : "敬请期待"
+            //当前平台还没有发布时不突出显示
+            const css = it.url ? (it.key === current ? " current" : "") : " disabled"
+            const href = it.url ? text(it.url) : "#"
+            return `<a class="app-item${css}" href="${href}" target="_blank" rel="noopener" data-key="${it.key}">
+                ${icon}<span class="app-name">${text(it.name)}</span><span class="app-state">${state}</span></a>`
+        }).join(""))
+    }
+
+    let tipTimer
+    function showTip(msg) {
+        $("#tip").text(msg).addClass("show")
+        clearTimeout(tipTimer)
+        tipTimer = setTimeout(() => $("#tip").removeClass("show"), 2000)
+    }
+
+    $(document).on("click", ".app-item.disabled", function (e) {
+        e.preventDefault()
+        showTip("正在开发中，敬请期待！")
+    })
+
     function text(str) {
         return $("<div>").text(str == null ? "" : str).html()
     }
@@ -69,11 +205,14 @@
             $("#message").text("歌曲不存在或已被删除")
         })
 
-        //有Android最新版时直接下载,没有时打开下载页
+        //Android的下载地址从服务器获取(GitHub最新版,或者后台「App版本」里的最新稳定版)
+        renderApps()
         $.getJSON("/api/public/download_info").done(data => {
             if (data.androidUrl) {
-                $("#app").attr("href", data.androidUrl)
-                    .html(`<i class="bi bi-android2 me-1"></i>下载 DairoMUSIC Android 版 ${text(data.androidVersion || "")}`)
+                const android = APPS.find(it => it.key === "android")
+                android.url = data.androidUrl
+                android.version = data.androidVersion
+                renderApps()
             }
         })
     })
