@@ -15,7 +15,7 @@ struct Assets;
 /// 注意:升级时新增的字段(ALTER TABLE ADD COLUMN)是加在表的最后,建表语句里也必须加在最后,保持顺序一致。
 /// dsl里固定的"select *"语句是按字段的位置读取的,顺序不一致时升级上来的数据库会读错字段。
 /// (music表的auditState是例外:升级上来的数据库在最后,建表语句里在中间,所以music表不能写固定的"select *"语句)
-const VERSION: i32 = 14;
+const VERSION: i32 = 15;
 
 /// 数据库文件名
 pub const DB_FILE_NAME: &str = "dairo-music.sqlite";
@@ -197,6 +197,11 @@ DROP INDEX IF EXISTS idx_music_delete;
 CREATE INDEX idx_music_deleted ON music (deleteTime) WHERE deleteFlag = 1;
 ";
 
+/// 版本14升级到版本15:会员增加播放歌曲的次数(以前的播放没有按会员记录,从0开始统计)
+const UPGRADE_V15: &str = "
+ALTER TABLE user ADD COLUMN playCount INT8 NOT NULL default 0;
+";
+
 /// 全新安装时的初始数据(菜单、超级管理员角色)
 const INIT_DATA_FILE: &str = "init_data.sql";
 
@@ -359,6 +364,11 @@ async fn upgrade(with_init_data: bool) -> Result<(), Box<dyn Error>> {
             sqlx::raw_sql(UPGRADE_V14).execute(&mut *tx).await?;
             tx.commit().await?;
         }
+        if version < 15 {
+            let mut tx = (&mut *conn).begin().await?;
+            sqlx::raw_sql(UPGRADE_V15).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
     }
 
     //设置数据库版本号(版本号没变时不写库)
@@ -396,6 +406,8 @@ mod tests {
             CREATE TABLE music (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name VARCHAR(300), logo VARCHAR(512),
                 deleteFlag INTEGER NOT NULL default 0, deleteTime INT8);
             CREATE INDEX idx_music_delete ON music (deleteFlag);
+            CREATE TABLE user (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date INT8 NOT NULL, name VARCHAR(32) UNIQUE);
+            INSERT INTO user (date) VALUES (0);
             CREATE TABLE music_file (
                 id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, musicId INT8 NOT NULL, bitRate INTEGER, sampleRate INTEGER,
                 dataStartPosition INTEGER, sampleCount INTEGER, frameLength INTEGER, size INT8 NOT NULL, format VARCHAR(10) NOT NULL,
@@ -430,6 +442,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(indexes, vec!["idx_music_deleted".to_string()]);
+
+        //版本15:老会员的播放次数从0开始,新字段在最后
+        let play_count: i64 = sqlx::query_scalar("select playCount from user").fetch_one(&pool).await.unwrap();
+        assert_eq!(play_count, 0);
+        let last: String = sqlx::query_scalar("select name from pragma_table_info('user') order by cid desc limit 1").fetch_one(&pool).await.unwrap();
+        assert_eq!(last, "playCount");
         let _ = std::fs::remove_file(&path);
     }
 }

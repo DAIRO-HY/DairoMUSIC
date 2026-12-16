@@ -51,6 +51,9 @@ pub struct UserInfo {
     // 是否信任会员(纠错直接生效,可以审核歌曲)
     pub is_friend: bool,
 
+    // 播放歌曲的次数(播放完一首歌加1)
+    pub play_count: i64,
+
     // VIP状态
     pub vip: VipVo,
 }
@@ -67,6 +70,7 @@ async fn user_info(id: i64) -> Result<UserInfo, BizError> {
         logo: dfs_service::file_url(user.logo.as_deref()),
         is_temp: user.tempFlag == 1,
         is_friend: user.friendFlag == 1,
+        play_count: user.playCount,
         email: if user.tempFlag == 1 { None } else { user.email },
     })
 }

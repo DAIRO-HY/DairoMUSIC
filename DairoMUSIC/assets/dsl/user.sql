@@ -1,3 +1,11 @@
+-- 增加播放歌曲的次数
+-- @name add_play_count
+-- @param id:i64
+-- @param count:i64
+update user set playCount = playCount + :count where id = :id;
+
+-- ------------------------------
+
 -- 会员列表(分页)
 -- @name page_list
 -- @page

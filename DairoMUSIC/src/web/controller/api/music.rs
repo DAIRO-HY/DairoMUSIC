@@ -5,7 +5,7 @@ use crate::dao::music_dao::Music;
 use crate::dao::music_lrc_dao::MusicLrc;
 use crate::dao::music_complaint_dao::MusicComplaint;
 use crate::dao::music_correct_dao::MusicCorrect;
-use crate::dao::{music_video_dao, music_collect_dao, music_complaint_dao, music_correct_dao, music_dao, music_file_dao, music_lrc_dao, user_music_dao};
+use crate::dao::{music_video_dao, music_collect_dao, music_complaint_dao, music_correct_dao, music_dao, music_file_dao, music_lrc_dao, user_dao, user_music_dao};
 use crate::service::music_service::{self, MusicVo};
 use crate::service::{collect_service, dfs_service, video_task, vip_service};
 use crate::util::time_util;
@@ -182,10 +182,18 @@ pub async fn play(login: Ext<LoginUser>, form: form::MusicPlay) -> Result<(), Bi
     }
 
     //不存在、已删除、别人的私有歌曲不报错,否则客户端保存的记录会一直提交失败
-    let mut ctx = lib_db::get_context();
+    //会员播放歌曲的次数和歌曲的播放次数一起增加,不计的歌曲也不计入会员的次数
+    let mut ctx = db::begin().await?;
+    let mut user_count = 0;
     for (id, count) in counts {
-        music_dao::add_play_count(&mut ctx, id, count, login.id).await?;
+        if music_dao::add_play_count(&mut ctx, id, count, login.id).await? > 0 {
+            user_count += count;
+        }
     }
+    if user_count > 0 {
+        user_dao::add_play_count(&mut ctx, login.id, user_count).await?;
+    }
+    ctx.commit().await?;
     Ok(())
 }
 

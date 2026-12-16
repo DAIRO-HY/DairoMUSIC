@@ -41,6 +41,9 @@ pub struct UserItem {
 
     // 现在是否VIP
     pub is_vip: bool,
+
+    // 播放歌曲的次数
+    pub play_count: i64,
 }
 
 impl From<User> for UserItem {
@@ -62,6 +65,7 @@ impl From<User> for UserItem {
             temp_flag: it.tempFlag,
             friend_flag: it.friendFlag,
             test_flag: it.testFlag,
+            play_count: it.playCount,
         }
     }
 }
@@ -75,7 +79,7 @@ pub async fn list(
     name: Option<String>,
     state: Option<i64>,
 ) -> Result<PageData<UserItem>, BizError> {
-    let page_in = page.to_page_in(&["id", "email", "name", "state", "lastLoginTime", "date", "vipTime"], "id", "desc");
+    let page_in = page.to_page_in(&["id", "email", "name", "state", "lastLoginTime", "date", "vipTime", "playCount"], "id", "desc");
     let mut ctx = lib_db::get_context();
     let name = non_empty(name).map(|it| it.to_lowercase());
     let (total, list) = user_dao::page_list(&mut ctx, page_in, id, non_empty(email), name, state).await?;

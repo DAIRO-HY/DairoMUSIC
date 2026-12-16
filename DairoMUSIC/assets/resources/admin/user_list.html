@@ -52,6 +52,7 @@
             {title: "VIP", render: it => vipHtml(it), sortKey: "vipTime", className: "text-nowrap"},
             {title: "信任用户", render: it => yesNo(it.friendFlag)},
             {title: "临时用户", render: it => yesNo(it.tempFlag)},
+            {title: "播放次数", data: "playCount", sortKey: "playCount"},
             {title: "注册时间", render: it => formatTime(it.date), sortKey: "date", className: "text-nowrap"},
             {title: "最后在线", render: it => formatTime(it.lastLoginTime), sortKey: "lastLoginTime", className: "text-nowrap"}
         ],
