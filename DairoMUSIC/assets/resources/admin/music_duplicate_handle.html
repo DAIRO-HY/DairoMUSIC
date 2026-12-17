@@ -52,7 +52,7 @@
                 <td>${escapeHtml(it.artist || "未知")}</td>
                 <td>${escapeHtml(it.album || "")}</td>
                 <td>${formatDuration(it.duration)}</td>
-                <td>${bitRateText(it.maxBitRate)}</td>
+                <td>${bitRateText(it.maxBitRate, it.format)}</td>
                 <td>${formatSize(it.size)}</td>
                 <td>${escapeHtml(it.format || "")}</td>
                 <td>${it.playCount}</td>

@@ -167,6 +167,9 @@ struct AudioFile {
     path: PathBuf,
     format: String,
     bit_rate: i64,
+
+    // 采样率(转码后的mp3按实际文件读取,例如96k的源文件转出来是48k)
+    sample_rate: Option<i64>,
     size: i64,
     md5: String,
 }
@@ -229,12 +232,13 @@ async fn process_files(collect: &MusicCollect, work_dir: &Path, uploaded: &mut V
     let info = ffmpeg_util::probe(&source).await?;
 
     //3.转码
-    let mut files = vec![audio_file(source.clone(), info.format.clone(), info.bit_rate).await?];
+    let mut files = vec![audio_file(source.clone(), info.format.clone(), info.bit_rate, info.sample_rate).await?];
     for rate in mp3_rates(&info.format, info.bit_rate) {
         memo(collect, &format!("转码中:{}k", rate)).await;
         let target = work_dir.join(format!("{}.mp3", rate));
         ffmpeg_util::transcode_mp3(&source, &target, rate).await?;
-        files.push(audio_file(target, "mp3".to_string(), rate).await?);
+        let sample_rate = ffmpeg_util::probe(&target).await?.sample_rate;
+        files.push(audio_file(target, "mp3".to_string(), rate, sample_rate).await?);
     }
 
     //4.和曲库里已有的歌曲相同时,合并到已有的歌曲
@@ -246,7 +250,7 @@ async fn process_files(collect: &MusicCollect, work_dir: &Path, uploaded: &mut V
     let mut music_files = Vec::new();
     for file in &files {
         memo(collect, &format!("上传中:{}k", file.bit_rate)).await;
-        music_files.push(upload(collect.musicId, file, &info, uploaded).await?);
+        music_files.push(upload(collect.musicId, file, uploaded).await?);
     }
 
     //封面:优先使用文件里的图片,没有时下载采集平台的封面;裁切、缩小之后保存到DairoDFS
@@ -334,9 +338,9 @@ async fn find_merge_target(ctx: &mut sqlx_context::DbContext, music_id: i64, fil
 }
 
 /// 读取文件大小和MD5
-async fn audio_file(path: PathBuf, format: String, bit_rate: i64) -> Result<AudioFile, String> {
+async fn audio_file(path: PathBuf, format: String, bit_rate: i64, sample_rate: Option<i64>) -> Result<AudioFile, String> {
     let (size, md5) = file_md5(&path).await?;
-    Ok(AudioFile { path, format, bit_rate, size, md5 })
+    Ok(AudioFile { path, format, bit_rate, sample_rate, size, md5 })
 }
 
 /// 计算文件大小和MD5(放到阻塞线程里执行)
@@ -363,7 +367,7 @@ pub(crate) async fn file_md5(path: &Path) -> Result<(i64, String), String> {
 }
 
 /// 上传一个文件,返回歌曲文件记录
-async fn upload(music_id: i64, file: &AudioFile, info: &AudioInfo, uploaded: &mut Vec<String>) -> Result<MusicFile, String> {
+async fn upload(music_id: i64, file: &AudioFile, uploaded: &mut Vec<String>) -> Result<MusicFile, String> {
     let name = Alphanumeric.sample_string(&mut rand::rng(), 16);
     let month = chrono::Local::now().format("%Y%m");
     let path = format!("/music/{}/{}.{}", month, name, file.format);
@@ -378,7 +382,7 @@ async fn upload(music_id: i64, file: &AudioFile, info: &AudioInfo, uploaded: &mu
         id: 0,
         musicId: music_id,
         bitRate: Some(file.bit_rate),
-        sampleRate: info.sample_rate,
+        sampleRate: file.sample_rate,
         dataStartPosition: None,
         sampleCount: None,
         frameLength: None,
@@ -398,8 +402,7 @@ async fn merge_to_existing(collect: &MusicCollect, files: &[AudioFile], existing
     let mut better = Vec::new();
     for file in files.iter().filter(|it| it.bit_rate > existing_max && !existing_md5.contains(&it.md5)) {
         memo(collect, &format!("上传中:{}k", file.bit_rate)).await;
-        let info = AudioInfo::default();
-        better.push(upload(existing_id, file, &info, uploaded).await?);
+        better.push(upload(existing_id, file, uploaded).await?);
     }
     let mut ctx = crate::db::begin().await.map_err(|e| e.to_string())?;
 

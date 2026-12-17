@@ -317,7 +317,7 @@
             $("#playerLogo").html(logoHtml(music.logoUrl))
             $("#playerName").text(music.name || "").attr("title", music.name || "")
             $("#playerArtist").text(music.artist || "未知歌手")
-            $("#playerQuality").text(file.bitRate >= 999 ? "无损" : file.bitRate + "k")
+            $("#playerQuality").text((isLossless(file.format) ? "无损 " : "") + file.bitRate + "k")
             $("#playerAudit").html(auditStateBadge(music.auditState))
             $("#playerSeek").attr("max", 0).val(0)
             $("#playerCurrent").text("0:00")

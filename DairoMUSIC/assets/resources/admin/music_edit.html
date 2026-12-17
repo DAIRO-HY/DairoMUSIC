@@ -129,7 +129,7 @@
             let html = `<div class="table-responsive"><table class="table align-middle"><thead><tr><th>音质</th><th>格式</th><th>大小</th><th>采样率</th><th>试听</th></tr></thead><tbody>`
             list.forEach(it => {
                 const player = it.url ? `<audio controls preload="none" src="${escapeHtml(it.url)}" style="height:32px;max-width:280px"></audio>` : `<span class="text-secondary small">未配置DairoDFS</span>`
-                html += `<tr><td>${bitRateText(it.bitRate)}</td><td>${escapeHtml(it.format)}</td><td>${formatSize(it.size)}</td><td>${it.sampleRate || ""}</td><td>${player}</td></tr>`
+                html += `<tr><td>${bitRateText(it.bitRate, it.format)}</td><td>${escapeHtml(it.format)}</td><td>${formatSize(it.size)}</td><td>${it.sampleRate || ""}</td><td>${player}</td></tr>`
             })
             html += `</tbody></table></div>`
             $("#files").html(html)

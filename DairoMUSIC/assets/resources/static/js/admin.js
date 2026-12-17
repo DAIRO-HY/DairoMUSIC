@@ -638,14 +638,21 @@ function musicStateBadge(state) {
 }
 
 /**
- * 音质显示
+ * 是否无损格式(和比特率无关)
  */
-function bitRateText(bitRate) {
+function isLossless(format) {
+    return ["flac", "wav", "ape"].includes(format)
+}
+
+/**
+ * 音质显示:比特率是文件的真实比特率,无损按文件格式判断;不知道格式时(歌曲的最高比特率)只显示比特率
+ */
+function bitRateText(bitRate, format) {
     if (!bitRate) {
         return ""
     }
-    if (bitRate >= 999) {
-        return badge("无损", "primary")
+    if (isLossless(format)) {
+        return badge("无损", "primary") + " " + bitRate + "k"
     }
     return bitRate + "k"
 }

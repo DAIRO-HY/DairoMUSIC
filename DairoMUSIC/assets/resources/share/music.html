@@ -52,9 +52,9 @@
                 : `<span class="cover cover-empty"><i class="bi bi-music-note-beamed"></i></span>`)
             $("#name").text(music.name || "")
             $("#artist").text(music.artist || "未知歌手")
-            //不超过320k的最高音质,都超过时用最低音质(files按比特率从低到高排序)
+            //不超过320k的最高非无损音质,都超过时用最低音质(files按比特率从低到高排序;无损按格式判断)
             const files = (music.files || []).filter(it => it.url)
-            const file = files.filter(it => (it.bitRate || 0) <= 320).pop() || files[0]
+            const file = files.filter(it => !["flac", "wav", "ape"].includes(it.format) && (it.bitRate || 0) <= 320).pop() || files[0]
             if (file) {
                 $("#player").html(`<audio controls preload="metadata" src="${text(file.url)}"></audio>`)
             } else {

@@ -3,8 +3,8 @@ CREATE TABLE music_file
 (
     id                INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, -- 主键
     musicId           INT8         NOT NULL, -- 所属歌曲ID
-    bitRate           INTEGER, -- 比特率 128:普通 192:中等 320:高音质 999:无损
-    sampleRate        INTEGER, -- 采样率
+    bitRate           INTEGER, -- 比特率(kbps),文件的真实比特率;是否无损按format判断(flac、wav、ape)
+    sampleRate        INTEGER, -- 采样率,文件的真实采样率
     dataStartPosition INTEGER, -- 第一帧数据开始位置
     sampleCount       INTEGER, -- 采样数
     frameLength       INTEGER, -- 帧长,包括帧头
