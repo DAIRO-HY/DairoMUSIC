@@ -112,7 +112,7 @@
 ```
 - `artist`、`album` 可能为 null,由客户端决定显示什么。
 - `favoriteId` 只有歌单里的歌曲才有。
-- `playCount` 播放次数,只有曲库的搜索结果(`/api/music/search`)才有。
+- `playCount` 播放次数,只有搜索结果(`/api/music/search`)里曲库的歌曲才有。
 - `auditState` 审核状态,只有信任会员调用 `/api/music/detail` 时才有,其他情况没有这个字段。见下面的"信任会员"。
 - `isMine` 是不是自己上传的;`isPublic` 是否公开,false 表示仅上传人自己可见。见下面的"上传的歌曲"。
 - `isUnavailable` 为 true 表示作者现在没有公开这首歌,不能播放,提示"作者未公开该歌曲"。所有歌曲都有这个字段,其他情况为 false。见下面的"上传的歌曲"。
@@ -130,8 +130,8 @@
 
 | 接口 | 参数 | 说明 |
 |---|---|---|
-| `GET /api/music/search` | `key` | 从曲库搜索,最多30条,按匹配程度排序 |
-| `GET /api/music/search_collect` | `key` | 从采集平台搜索,结果的 `id` 为0,播放用 `collect.url`;要加入歌单时先调用 `collect` |
+| `GET /api/music/search` | `key` | 搜索歌曲:曲库和采集平台同时搜索,结果混合在一起返回,见下面的"搜索" |
+| `GET /api/music/search_collect` | `key` | 已经合并到 `search`,固定返回空数组(保留给老版本的客户端) |
 | `GET /api/music/detail` | `id` | 歌曲详情;信任会员多返回 `auditState` |
 | `GET /api/music/video` | `id` | 歌曲视频,见下面的"视频" |
 | `GET /api/music/lrc` | `id` | 歌词列表 `[{id, musicId, title, lrc, agreeCount, disagreeCount, state, source}]` |
@@ -145,6 +145,14 @@
 | `POST /api/music/upload` | URL参数:`name`(带扩展名的文件名,必填)、`isPublic`、`title`、`artist`、`album`;请求体直接放文件内容 | 上传本地歌曲(mp3、flac、wav、ape、m4a、aac、ogg、wma,500MB以内),返回歌曲ID。后台处理完成之前 `files` 为空数组 |
 | `POST /api/music/upload/visibility` | `id`、`isPublic` | 修改自己上传的歌曲是否公开 |
 | `POST /api/music/upload/delete` | `id` | 删除自己上传的歌曲 |
+
+## 搜索
+
+`GET /api/music/search` 同时搜索曲库和采集平台,混合在一起返回:
+- 曲库的结果最多30条,按匹配程度排序(歌名或歌手包含关键词,或者包含按空格、横线拆开的词)。
+- 采集平台的结果 `id` 为0,没有 `files`,播放用 `collect.url`;要加入歌单时先调用 `/api/music/collect` 得到歌曲ID。已经在曲库结果里的歌曲不会重复出现。
+- 排列方式:前5条是曲库的结果,之后采集平台、曲库的结果交替排列(第6条是采集平台的,第7条是曲库的,第8条是采集平台的……),一边没有了时剩下的接在后面。
+- 要等采集平台搜索完成才返回(最多10秒左右);采集平台搜索失败、没有启用采集、测试账号时只返回曲库的结果。
 
 ## 上传的歌曲
 
