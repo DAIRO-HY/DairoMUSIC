@@ -99,17 +99,13 @@ body {
     color: #fff;
 }
 
+/* App图标(白底),圆角和手机上的图标一样 */
 .app-brand-logo {
     width: 32px;
     height: 32px;
-    border-radius: 9px;
+    border-radius: 8px;
     margin-right: 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
-    box-shadow: 0 4px 12px rgba(99, 102, 241, .45);
-    font-size: 16px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .3);
 }
 
 .app-menu {
@@ -435,16 +431,10 @@ body {
 }
 
 .login-logo {
-    width: 52px;
-    height: 52px;
-    border-radius: 14px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    font-size: 26px;
-    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
-    box-shadow: 0 8px 20px rgba(99, 102, 241, .45);
+    width: 56px;
+    height: 56px;
+    border-radius: 13px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .3);
 }
 
 .login-card .form-control {

@@ -24,10 +24,27 @@
         audio {
             width: 100%;
         }
+
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 24px;
+            color: #fff;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .brand img {
+            width: 28px;
+            height: 28px;
+            border-radius: 7px;
+        }
     </style>
 </head>
 <body class="d-flex align-items-center py-4 px-3">
 <div class="public-card w-100 text-center">
+    <a class="brand" href="/"><img src="/static/img/app-icon.png" alt="">DairoMUSIC</a>
     <div id="content" class="d-none">
         <div id="cover"></div>
         <h1 id="name" class="fs-4 fw-semibold mt-4 mb-1 text-white text-break"></h1>

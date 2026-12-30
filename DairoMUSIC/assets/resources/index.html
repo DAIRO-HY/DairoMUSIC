@@ -1,9 +1,675 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="utf-8">
-    <meta http-equiv="refresh" content="0;url=/admin/index.html">
-    <title>DairoMUSIC</title>
+    {{template /include/public-head}}
+    <title>DairoMUSIC - 海量歌曲，随时随地畅听</title>
+    <meta name="description" content="DairoMUSIC 音乐播放器:全网搜歌、无损音质、MV视频、离线缓存，支持 Android、iPhone。">
+    <style>
+        /* 首页:产品介绍和客户端下载(服务器地址就是这个页面的地址,分享给朋友时打开的是这里;后台管理在/admin) */
+        /* 不能左右滚动:手机浏览器遇到超出屏幕的内容时会把整个页面缩小 */
+        html, body {
+            overflow-x: hidden;
+        }
+
+        body {
+            background: #0b1120;
+        }
+
+        /* 背景光晕:固定在屏幕上,超出屏幕的部分裁掉 */
+        .bg {
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            overflow: hidden;
+            pointer-events: none;
+        }
+
+        .glow {
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(90px);
+        }
+
+        .glow-1 {
+            width: 520px;
+            height: 520px;
+            top: -160px;
+            left: -120px;
+            background: rgba(139, 92, 246, .38);
+        }
+
+        .glow-2 {
+            width: 560px;
+            height: 560px;
+            top: 120px;
+            right: -200px;
+            background: rgba(56, 189, 248, .22);
+        }
+
+        .page {
+            position: relative;
+            z-index: 0;
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 0 20px;
+            overflow-x: clip;
+        }
+
+        /* 顶部导航 */
+        .nav-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 20px 0;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #fff;
+            font-weight: 600;
+            font-size: 18px;
+            text-decoration: none;
+        }
+
+        /* App图标(白底),圆角和手机上的图标一样 */
+        .brand-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+        }
+
+        /* 首屏 */
+        .hero {
+            display: grid;
+            grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+            align-items: center;
+            gap: 40px;
+            padding: 40px 0 72px;
+        }
+
+        .hero-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 14px;
+            border-radius: 999px;
+            font-size: 13px;
+            color: #c4b5fd;
+            background: rgba(139, 92, 246, .14);
+            border: 1px solid rgba(139, 92, 246, .3);
+        }
+
+        .hero h1 {
+            margin: 20px 0 16px;
+            font-size: 52px;
+            font-weight: 700;
+            line-height: 1.15;
+            color: #fff;
+        }
+
+        .gradient-text {
+            background: linear-gradient(135deg, #a78bfa 0%, #60a5fa 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        .hero-desc {
+            max-width: 480px;
+            font-size: 17px;
+            line-height: 1.8;
+            color: #94a3b8;
+        }
+
+        .hero-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 32px;
+        }
+
+        .hero-actions .btn {
+            padding: 12px 26px;
+            border-radius: 12px;
+            font-weight: 500;
+        }
+
+        .btn-ghost {
+            color: #e5e7eb;
+            border: 1px solid rgba(255, 255, 255, .16);
+            background: rgba(255, 255, 255, .04);
+        }
+
+        .btn-ghost:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, .1);
+        }
+
+        /* 手机外框里的截图 */
+        .phone {
+            position: relative;
+            width: 250px;
+            aspect-ratio: 600 / 1304;
+            padding: 8px;
+            border-radius: 40px;
+            background: #1e293b;
+            border: 1px solid rgba(255, 255, 255, .14);
+            box-shadow: 0 30px 60px rgba(0, 0, 0, .5), inset 0 0 0 2px rgba(0, 0, 0, .4);
+        }
+
+        .phone img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 32px;
+        }
+
+        .hero-phones {
+            position: relative;
+            height: 560px;
+        }
+
+        .hero-phones .phone {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+        }
+
+        .hero-phones .phone-main {
+            z-index: 2;
+            transform: translate(-30%, -50%);
+        }
+
+        .hero-phones .phone-back {
+            z-index: 1;
+            width: 220px;
+            opacity: .85;
+            transform: translate(-110%, -46%) rotate(-8deg);
+        }
+
+        /* 区块 */
+        .section {
+            padding: 64px 0;
+        }
+
+        .section-title {
+            text-align: center;
+            margin-bottom: 44px;
+        }
+
+        .section-title h2 {
+            font-size: 32px;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        .section-title p {
+            margin: 10px 0 0;
+            color: #94a3b8;
+        }
+
+        /* 功能 */
+        .features {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 18px;
+        }
+
+        .feature {
+            padding: 26px 24px;
+            border-radius: 18px;
+            background: rgba(255, 255, 255, .04);
+            border: 1px solid rgba(255, 255, 255, .08);
+            transition: transform .2s, background .2s;
+        }
+
+        .feature:hover {
+            transform: translateY(-4px);
+            background: rgba(255, 255, 255, .07);
+        }
+
+        .feature-icon {
+            width: 46px;
+            height: 46px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 13px;
+            font-size: 22px;
+            color: #fff;
+            margin-bottom: 16px;
+        }
+
+        .feature h3 {
+            font-size: 18px;
+            font-weight: 600;
+            color: #fff;
+            margin-bottom: 8px;
+        }
+
+        .feature p {
+            margin: 0;
+            font-size: 14px;
+            line-height: 1.75;
+            color: #94a3b8;
+        }
+
+        /* 截图 */
+        .shots {
+            display: flex;
+            justify-content: center;
+            gap: 28px;
+            overflow-x: auto;
+            padding: 10px 4px 30px;
+            scroll-snap-type: x mandatory;
+            scrollbar-width: none;
+        }
+
+        .shots::-webkit-scrollbar {
+            display: none;
+        }
+
+        .shot {
+            flex: none;
+            text-align: center;
+            scroll-snap-align: center;
+        }
+
+        .shot .phone {
+            width: 220px;
+        }
+
+        .shot-name {
+            margin-top: 16px;
+            font-size: 14px;
+            color: #cbd5e1;
+        }
+
+        /* 下载 */
+        .download-card {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 40px;
+            align-items: center;
+            padding: 40px;
+            border-radius: 24px;
+            background: linear-gradient(135deg, rgba(99, 102, 241, .16) 0%, rgba(139, 92, 246, .1) 100%);
+            border: 1px solid rgba(139, 92, 246, .25);
+        }
+
+        .download-card h2 {
+            font-size: 30px;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        .server-box {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 20px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            background: rgba(15, 23, 42, .6);
+            border: 1px solid rgba(255, 255, 255, .1);
+        }
+
+        .server-box code {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 15px;
+            color: #c4b5fd;
+        }
+
+        .server-box .btn {
+            flex: none;
+            padding: 4px 12px;
+            font-size: 13px;
+        }
+
+        .footer {
+            padding: 40px 0;
+            text-align: center;
+            font-size: 13px;
+            color: #64748b;
+        }
+
+        .footer a {
+            color: #94a3b8;
+            text-decoration: none;
+        }
+
+        .footer a:hover {
+            color: #fff;
+        }
+
+        @media (max-width: 900px) {
+            .hero {
+                grid-template-columns: minmax(0, 1fr);
+                text-align: center;
+                padding-top: 16px;
+            }
+
+            .hero-desc {
+                margin: 0 auto;
+            }
+
+            .hero-actions {
+                justify-content: center;
+            }
+
+            .hero h1 {
+                font-size: 38px;
+            }
+
+            .hero-phones {
+                height: 480px;
+            }
+
+            .hero-phones .phone-main {
+                width: 210px;
+                transform: translate(-25%, -50%);
+            }
+
+            .hero-phones .phone-back {
+                width: 180px;
+            }
+
+            .features {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            .shots {
+                justify-content: flex-start;
+            }
+
+            .download-card {
+                grid-template-columns: minmax(0, 1fr);
+                padding: 28px 20px;
+                text-align: center;
+            }
+        }
+
+        /* 手机 */
+        @media (max-width: 560px) {
+            .page {
+                padding: 0 16px;
+            }
+
+            .nav-bar {
+                padding: 14px 0;
+            }
+
+            .hero {
+                gap: 8px;
+                padding: 12px 0 24px;
+            }
+
+            .hero h1 {
+                margin: 16px 0 12px;
+                font-size: 34px;
+            }
+
+            .hero-desc {
+                font-size: 15px;
+                line-height: 1.7;
+            }
+
+            .hero-actions {
+                margin-top: 24px;
+            }
+
+            .hero-actions .btn {
+                flex: 1;
+                padding: 11px 0;
+            }
+
+            /* 两部手机都在屏幕里面 */
+            .hero-phones {
+                height: 400px;
+            }
+
+            .hero-phones .phone-main {
+                width: 176px;
+                border-radius: 30px;
+                transform: translate(-22%, -50%);
+            }
+
+            .hero-phones .phone-back {
+                width: 150px;
+                border-radius: 26px;
+                transform: translate(-96%, -46%) rotate(-8deg);
+            }
+
+            .hero-phones .phone img {
+                border-radius: 23px;
+            }
+
+            .section {
+                padding: 40px 0;
+            }
+
+            .section-title {
+                margin-bottom: 24px;
+            }
+
+            .section-title h2 {
+                font-size: 26px;
+            }
+
+            /* 功能两列,卡片紧凑一些 */
+            .features {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 12px;
+            }
+
+            .feature {
+                padding: 18px 14px;
+                border-radius: 16px;
+            }
+
+            .feature-icon {
+                width: 38px;
+                height: 38px;
+                font-size: 18px;
+                border-radius: 11px;
+                margin-bottom: 12px;
+            }
+
+            .feature h3 {
+                font-size: 16px;
+                margin-bottom: 6px;
+            }
+
+            .feature p {
+                font-size: 13px;
+                line-height: 1.6;
+            }
+
+            /* 截图左右滑动,能看到下一张的一部分 */
+            .shots {
+                gap: 16px;
+                margin: 0 -16px;
+                padding: 6px 16px 20px;
+            }
+
+            .shot .phone {
+                width: 170px;
+                border-radius: 30px;
+            }
+
+            .shot .phone img {
+                border-radius: 23px;
+            }
+
+            .download-card {
+                gap: 24px;
+                padding: 24px 16px;
+                border-radius: 20px;
+            }
+
+            .download-card h2 {
+                font-size: 24px;
+            }
+
+            .server-box code {
+                font-size: 13px;
+            }
+
+            .footer {
+                padding: 28px 0;
+            }
+        }
+    </style>
 </head>
-<body></body>
+<body>
+<div class="bg">
+    <div class="glow glow-1"></div>
+    <div class="glow glow-2"></div>
+</div>
+<div class="page">
+    <nav class="nav-bar">
+        <a class="brand" href="/">
+            <img class="brand-icon" src="/static/img/app-icon.png" alt="DairoMUSIC">DairoMUSIC
+        </a>
+        <a class="btn btn-sm btn-accent px-3" href="#download">下载 App</a>
+    </nav>
+
+    <section class="hero">
+        <div>
+            <span class="hero-tag"><i class="bi bi-stars"></i>你的私人音乐库</span>
+            <h1>海量歌曲<br><span class="gradient-text">随时随地畅听</span></h1>
+            <p class="hero-desc">DairoMUSIC 是一款简洁好用的音乐播放器。全网搜歌、无损音质、MV 视频、离线缓存，把喜欢的歌都装进口袋。</p>
+            <div class="hero-actions">
+                <a class="btn btn-accent" href="#download"><i class="bi bi-download me-2"></i>免费下载</a>
+                <a class="btn btn-ghost" href="#screenshots"><i class="bi bi-phone me-2"></i>看看截图</a>
+            </div>
+        </div>
+        <div class="hero-phones">
+            <div class="phone phone-back"><img src="/static/img/screenshots/music.jpg" alt="音乐首页"></div>
+            <div class="phone phone-main"><img src="/static/img/screenshots/playing.jpg" alt="正在播放"></div>
+        </div>
+    </section>
+
+    <section class="section" id="features">
+        <div class="section-title">
+            <h2>为听歌而生</h2>
+            <p>想听的歌，都在这里</p>
+        </div>
+        <div class="features">
+            <div class="feature">
+                <span class="feature-icon" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)"><i class="bi bi-search"></i></span>
+                <h3>全网搜歌</h3>
+                <p>曲库里没有的歌，也能从网络上搜到，加入歌单后自动保存到曲库。</p>
+            </div>
+            <div class="feature">
+                <span class="feature-icon" style="background:linear-gradient(135deg,#0ea5e9,#6366f1)"><i class="bi bi-soundwave"></i></span>
+                <h3>无损音质</h3>
+                <p>标准、高品质、无损多种音质可选，按网络和喜好自由切换。</p>
+            </div>
+            <div class="feature">
+                <span class="feature-icon" style="background:linear-gradient(135deg,#ec4899,#f97316)"><i class="bi bi-play-btn"></i></span>
+                <h3>MV 视频</h3>
+                <p>听歌的同时看 MV，原画和流畅两种清晰度。</p>
+            </div>
+            <div class="feature">
+                <span class="feature-icon" style="background:linear-gradient(135deg,#10b981,#0ea5e9)"><i class="bi bi-cloud-download"></i></span>
+                <h3>离线缓存</h3>
+                <p>整个歌单一键离线缓存，没有网络也能照常播放。</p>
+            </div>
+            <div class="feature">
+                <span class="feature-icon" style="background:linear-gradient(135deg,#f59e0b,#ef4444)"><i class="bi bi-folder2-open"></i></span>
+                <h3>本地音乐</h3>
+                <p>手机里的歌曲可以上传到服务器，设置仅自己可见，换手机也不丢。</p>
+            </div>
+            <div class="feature">
+                <span class="feature-icon" style="background:linear-gradient(135deg,#8b5cf6,#ec4899)"><i class="bi bi-music-note-list"></i></span>
+                <h3>歌单与歌词</h3>
+                <p>创建自己的歌单，收藏喜欢的音乐，播放时显示滚动歌词。</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" id="screenshots">
+        <div class="section-title">
+            <h2>App 截图</h2>
+            <p>简洁的界面，专注于音乐本身</p>
+        </div>
+        <div class="shots">
+            <div class="shot">
+                <div class="phone"><img src="/static/img/screenshots/playing.jpg" alt="正在播放" loading="lazy"></div>
+                <div class="shot-name">正在播放</div>
+            </div>
+            <div class="shot">
+                <div class="phone"><img src="/static/img/screenshots/music.jpg" alt="音乐" loading="lazy"></div>
+                <div class="shot-name">我的音乐</div>
+            </div>
+            <div class="shot">
+                <div class="phone"><img src="/static/img/screenshots/playlist.jpg" alt="歌单" loading="lazy"></div>
+                <div class="shot-name">歌单</div>
+            </div>
+            <div class="shot">
+                <div class="phone"><img src="/static/img/screenshots/local.jpg" alt="本地音乐" loading="lazy"></div>
+                <div class="shot-name">本地音乐</div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" id="download">
+        <div class="download-card">
+            <div>
+                <h2>开始使用 DairoMUSIC</h2>
+                <p class="text-secondary mt-3 mb-0">下载 App，连接下面的服务器地址就可以开始听歌了。</p>
+                <div class="server-box">
+                    <i class="bi bi-hdd-network text-secondary"></i>
+                    <code id="serverUrl"></code>
+                    <button id="copyServer" class="btn btn-sm btn-ghost" type="button">复制</button>
+                </div>
+            </div>
+            <div>
+                {{template /include/app-download}}
+            </div>
+        </div>
+    </section>
+
+    <footer class="footer">
+        DairoMUSIC · <a href="https://github.com/DAIRO-HY/DairoMUSIC" target="_blank" rel="noopener">开源项目</a>
+    </footer>
+</div>
+<script>
+    //服务器地址就是当前页面的地址
+    $(function () {
+        const url = location.origin
+        $("#serverUrl").text(url)
+        $("#copyServer").on("click", function () {
+            const done = () => showTip("服务器地址已复制")
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(url).then(done, () => fallbackCopy(url, done))
+            } else {
+                fallbackCopy(url, done)
+            }
+        })
+    })
+
+    //http页面(局域网地址)不能使用navigator.clipboard
+    function fallbackCopy(text, done) {
+        const input = $("<textarea>").val(text).css({position: "fixed", opacity: 0}).appendTo("body")
+        input[0].select()
+        try {
+            document.execCommand("copy")
+            done()
+        } catch (e) {
+            showTip("复制失败，请手动复制")
+        }
+        input.remove()
+    }
+</script>
+</body>
 </html>
